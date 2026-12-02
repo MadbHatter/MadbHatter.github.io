@@ -207,8 +207,18 @@ function renderBoardSelect() {
     $('board').replaceChildren(...auto9Data.boards.map(b => el('option', { value: b.id, textContent: boardLabel(b) + (owned.has(b.id) ? '  ✓' : ''), selected: b.id === state.boardId })));
 }
 
+// Where the board is picked up: mission and area from the game files, plus a hint from guides.
+function renderWhere() {
+    const b = board();
+    const places = (b.found || []).map(f => (f.place === f.mission.slice(5) ? `mission ${f.mission}` : `${f.place} (mission ${f.mission})`));
+    $('board-where').textContent = places.length
+        ? `Found in ${places.join(' or ')}.${b.hint ? ` ${b.hint}` : ''}`
+        : 'Not placed in any level of this game.';
+}
+
 function render() {
     $('board-title').textContent = boardLabel(board()).toLowerCase();
+    renderWhere();
     drawBoard();
     renderStats();
     renderOptimize();

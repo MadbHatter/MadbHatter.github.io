@@ -138,6 +138,12 @@ input[type="number"] {
     outline: 1px solid var(--game);
 }
 
+.where {
+    margin: 0 0 10px;
+    color: var(--fg-muted);
+    font-size: 13px;
+}
+
 .board-bar {
     display: flex;
     flex-wrap: wrap;
