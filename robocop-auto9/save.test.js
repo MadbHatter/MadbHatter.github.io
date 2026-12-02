@@ -69,7 +69,7 @@ function saveFile() {
         ])),
         record(`${live}.Backpack_0`, 'Backpack', props(structArray('ChipsSlots', 'BackpackSlot', [
             props(strProp('UniqueItemId', 'B_OCP_Chip_C_84'), inlineObject('Item', 'B_OCP_Chip_C', props(
-                enumProp('ConnectionType', 'EChipConnectionType', 'EChipConnectionType::LShape'), int('Boost', 23), int('ChipTier', 1)))),
+                enumProp('ConnectionType', 'EChipConnectionType', 'EChipConnectionType::LShape'), int('Boost', 23), int('RotationOffset', 3), int('ChipTier', 1)))),
             props(strProp('UniqueItemId', 'ChipItem_24'), inlineObject('Item', 'ChipItem', props(int('Boost', 18)))), // Omni is the enum default
             props(strProp('UniqueItemId', ''), nullObject('Item')),
         ]))),
@@ -84,12 +84,12 @@ test('reads the live player data and ignores stale copies from older levels', as
     assert.strictEqual(s.activeBoard, 'Tier4_2');
     assert.strictEqual(s.technology, 10);
     assert.deepStrictEqual(JSON.parse(JSON.stringify(s.boards)), {
-        Tier4_2: [{ slot: 25, chipId: 'B_OCP_Chip_C_84', rotation: 3 }, { slot: 1, chipId: 'ChipItem_24', rotation: 0 }],
+        Tier4_2: [{ slot: 25, chipId: 'B_OCP_Chip_C_84' }, { slot: 1, chipId: 'ChipItem_24' }],
         Tier3_2: [],
     });
     assert.deepStrictEqual(JSON.parse(JSON.stringify(s.chips)), [
-        { id: 'B_OCP_Chip_C_84', shape: 'LShape', boost: 23, tier: 1 },
-        { id: 'ChipItem_24', shape: 'Omni', boost: 18, tier: 0 },
+        { id: 'B_OCP_Chip_C_84', shape: 'LShape', rotation: 3, boost: 23, tier: 1 },
+        { id: 'ChipItem_24', shape: 'Omni', rotation: 0, boost: 18, tier: 0 },
     ]);
 });
 

@@ -154,11 +154,7 @@ const Auto9Save = (() => {
 
         const boards = {};
         for (const [id, board] of ppm.WeaponBoards || []) {
-            boards[id] = (board.AssignedChips || []).map(([slot, chip]) => ({
-                slot,
-                chipId: chip.ChipId,
-                rotation: chip.RotationOffset ?? 0,
-            }));
+            boards[id] = (board.AssignedChips || []).map(([slot, chip]) => ({ slot, chipId: chip.ChipId }));
         }
 
         const chips = [];
@@ -168,6 +164,7 @@ const Auto9Save = (() => {
             chips.push({
                 id: s.UniqueItemId,
                 shape: enumValue(props.ConnectionType) ?? 'Omni', // enum default
+                rotation: props.RotationOffset ?? 0, // fixed per chip; placements repeat it
                 boost: props.Boost ?? 0,
                 tier: props.ChipTier ?? 0,
             });

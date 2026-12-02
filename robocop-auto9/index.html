@@ -5,7 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
-    <meta name="description" content="Plan Auto-9 chip boards for RoboCop: Rogue City. Load your save, place and rotate chips, see stats and perks.">
+    <meta name="description" content="Plan Auto-9 chip boards for RoboCop: Rogue City. Load your save, place chips, see stats and perks.">
     <title>RoboCop: Rogue City Auto-9 Planner</title>
     <script src="../assets/crumbs.js" defer></script>
     <link href="../assets/base.css" rel="stylesheet">
@@ -44,6 +44,10 @@
                             </select>
                         </label>
                         <label class="field">
+                            <span class="label">connects <span class="muted">(chips can't be turned in game)</span></span>
+                            <select id="add-orientation"></select>
+                        </label>
+                        <label class="field">
                             <span class="label">boost <span class="muted">(% shown at Technology 0)</span></span>
                             <input id="add-boost" type="number" min="1" max="99" value="15" required>
                         </label>
@@ -60,7 +64,6 @@
                 <div class="board-bar">
                     <span id="selection" class="muted" aria-live="polite"></span>
                     <span class="spacer"></span>
-                    <button id="rotate" type="button" class="btn small" disabled>rotate <kbd>R</kbd></button>
                     <button id="remove" type="button" class="btn small" disabled>remove <kbd>Del</kbd></button>
                     <button id="clear" type="button" class="btn small">clear board</button>
                     <button id="revert" type="button" class="btn small" hidden>back to save</button>
@@ -93,7 +96,6 @@
 
         <footer class="statusbar">
             <span>click a slot to place the picked chip or select a chip</span>
-            <span><kbd>R</kbd> rotate (<kbd>Shift</kbd> back) · right-click rotates</span>
             <span><kbd>Del</kbd> remove</span>
             <span>your boards are saved in this browser</span>
         </footer>

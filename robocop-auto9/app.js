@@ -35,8 +35,9 @@ const boardLabel = (b) => b.name.replace(/^Omni Board - /, '');
 
 // ---- state (saved in this browser, best effort) ----
 
-// chips: { id, shape, boost, tier, custom? }
-// placements: boardId -> [{ slot, chipId, rotation }]
+// chips: { id, shape, rotation, boost, tier, custom? }. A chip's rotation is fixed when it
+//   drops; the game never turns it, so neither does this planner.
+// placements: boardId -> [{ slot, chipId }]
 // save: what the last loaded save said, for "back to save"
 const state = { boardId: 'Tier2_Tutorial', technology: 10, chips: [], placements: {}, save: null };
 const ui = { picked: null, selected: null, hover: null };
@@ -46,7 +47,7 @@ function load() {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
         if (boards.has(saved.boardId)) state.boardId = saved.boardId;
         if (Number.isInteger(saved.technology)) state.technology = saved.technology;
-        if (Array.isArray(saved.chips)) state.chips = saved.chips.filter(c => c && typeof c.id === 'string' && Auto9Sim.SHAPES[c.shape] && Number.isFinite(c.boost));
+        if (Array.isArray(saved.chips)) state.chips = saved.chips.filter(c => c && typeof c.id === 'string' && Auto9Sim.SHAPES[c.shape] && Number.isInteger(c.rotation) && Number.isFinite(c.boost));
         if (saved.placements && typeof saved.placements === 'object') state.placements = saved.placements;
         if (saved.save && typeof saved.save === 'object') state.save = saved.save;
     } catch { /* corrupt or blocked storage: start fresh */ }
@@ -60,12 +61,12 @@ const board = () => boards.get(state.boardId);
 const chipById = (id) => state.chips.find(c => c.id === id);
 const placements = () => state.placements[state.boardId] || [];
 
-// slot -> chip with rotation, for chips you still own.
+// slot -> chip, for chips you still own.
 function placedChips() {
     const map = new Map();
     for (const p of placements()) {
         const chip = chipById(p.chipId);
-        if (chip) map.set(p.slot, { ...chip, rotation: p.rotation });
+        if (chip) map.set(p.slot, chip);
     }
     return map;
 }
@@ -131,7 +132,7 @@ function chipCanvas(chip, size = 60) {
     c.width = c.height = Math.round(size * dpr);
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    Auto9Render.drawChip(ctx, size / 2, size / 2, size * 0.62, { ...chip, rotation: 0 }, { technology: state.technology });
+    Auto9Render.drawChip(ctx, size / 2, size / 2, size * 0.62, chip, { technology: state.technology });
     return c;
 }
 
@@ -175,7 +176,7 @@ function describe(n) {
         case 'Stat': {
             const chip = placedChips().get(n.index);
             if (!chip) return `Empty ${STAT_NAMES[n.stat].toLowerCase()} slot.`;
-            return `${STAT_NAMES[n.stat]}: ${SHAPE_NAMES[chip.shape]} chip, +${Auto9Sim.percent(chip.boost, state.technology)}%, turned ${chip.rotation * 90}°, ${on}.`;
+            return `${STAT_NAMES[n.stat]}: ${SHAPE_NAMES[chip.shape]} chip, +${Auto9Sim.percent(chip.boost, state.technology)}%, ${on}.`;
         }
         case 'Perk': return `${perks.get(n.perk).name} (${on}): ${perks.get(n.perk).description}`;
         case 'Penalty': return `Penalty −${Math.round(n.penalty * 100)}%, ${on}.`;
@@ -197,21 +198,14 @@ function render() {
     const sel = ui.selected === null ? null : board().nodes[ui.selected];
     const hasChip = sel && placedChips().has(sel.index);
     $('selection').textContent = describe(sel);
-    $('rotate').disabled = $('remove').disabled = !hasChip;
+    $('remove').disabled = !hasChip;
     $('revert').hidden = !(state.save && state.save.boards[state.boardId]);
 }
 
 // ---- editing ----
 
 function placeChip(slot, chipId) {
-    const chip = chipById(chipId);
-    const others = new Map([...placedChips()].filter(([s]) => s !== slot));
-    const rotation = Auto9Sim.bestRotation(board(), others, slot, chip);
-    setPlacements([...placements().filter(p => p.slot !== slot), { slot, chipId, rotation }]);
-}
-
-function rotateChip(slot, step) {
-    setPlacements(placements().map(p => (p.slot === slot ? { ...p, rotation: (p.rotation + step + 4) % 4 } : p)));
+    setPlacements([...placements().filter(p => p.slot !== slot), { slot, chipId }]);
 }
 
 function removeChip(slot) {
@@ -233,15 +227,6 @@ canvas.addEventListener('click', (e) => {
     render();
 });
 
-canvas.addEventListener('contextmenu', (e) => {
-    const n = canvasNode(e);
-    if (!n || !placedChips().has(n.index)) return;
-    e.preventDefault();
-    ui.selected = n.index;
-    rotateChip(n.index, e.shiftKey ? -1 : 1);
-    render();
-});
-
 canvas.addEventListener('mousemove', (e) => {
     const n = canvasNode(e);
     const index = n ? n.index : null;
@@ -254,15 +239,13 @@ document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea')) return;
     const slot = ui.selected;
     const hasChip = slot !== null && placedChips().has(slot);
-    if ((e.key === 'r' || e.key === 'R') && hasChip) rotateChip(slot, e.shiftKey ? -1 : 1);
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && hasChip) removeChip(slot);
+    if ((e.key === 'Delete' || e.key === 'Backspace') && hasChip) removeChip(slot);
     else if (e.key === 'Escape') { ui.picked = null; ui.selected = null; }
     else return;
     e.preventDefault();
     render();
 });
 
-$('rotate').addEventListener('click', () => { rotateChip(ui.selected, 1); render(); });
 $('remove').addEventListener('click', () => { removeChip(ui.selected); render(); });
 $('clear').addEventListener('click', () => { setPlacements([]); ui.selected = null; render(); });
 $('revert').addEventListener('click', () => {
@@ -286,11 +269,35 @@ $('technology').addEventListener('input', (e) => {
     render();
 });
 
+// Orientations that differ for the picked shape, labeled by the sides the chip connects.
+const ARROWS = { Top: '↑', Right: '→', Down: '↓', Left: '←' };
+function fillOrientations() {
+    const seen = new Set();
+    const options = [];
+    for (let rotation = 0; rotation < 4; rotation++) {
+        const sides = Auto9Sim.DIRS.filter(d => Auto9Sim.connectors($('add-shape').value, rotation).includes(d));
+        const key = sides.join();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        options.push(el('option', { value: rotation, textContent: sides.map(d => ARROWS[d]).join(' ') }));
+    }
+    $('add-orientation').replaceChildren(...options);
+}
+$('add-shape').addEventListener('change', fillOrientations);
+fillOrientations();
+
 $('add-chip-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const boost = Math.round(Number($('add-boost').value));
     if (!(boost >= 1 && boost <= 99)) { toast('Boost must be between 1 and 99.', true); return; }
-    const chip = { id: `custom-${Date.now().toString(36)}`, shape: $('add-shape').value, boost, tier: 0, custom: true };
+    const chip = {
+        id: `custom-${Date.now().toString(36)}`,
+        shape: $('add-shape').value,
+        rotation: Number($('add-orientation').value),
+        boost,
+        tier: 0,
+        custom: true,
+    };
     state.chips.push(chip);
     ui.picked = chip.id;
     persist();

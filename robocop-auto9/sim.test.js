@@ -57,12 +57,10 @@ test('perks and penalties take power but do not pass it on', () => {
     }
 });
 
-test('connectors turn clockwise and best rotation picks one that gets power', () => {
+test('chip connectors turn clockwise with RotationOffset', () => {
     assert.deepStrictEqual([...Sim.connectors('LShape', 1)], ['Left', 'Top']);
     assert.deepStrictEqual([...Sim.connectors('PassThrough', 1)], ['Top', 'Down']);
-    const others = chips(TIER4_2.filter(c => c[0] !== 1));
-    const rotation = Sim.bestRotation(board('Tier4_2'), others, 1, { shape: 'LShape', boost: 21 });
-    assert.strictEqual(rotation, 0);
+    assert.deepStrictEqual([...Sim.connectors('DeadEnd', 3)], ['Down']);
 });
 
 test('every board is a consistent grid: unique cells, two-way traces, a power supply', () => {
