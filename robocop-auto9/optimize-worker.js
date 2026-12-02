@@ -1,11 +1,15 @@
-// Runs the optimizer off the page's main thread and reports every better layout it finds.
-importScripts('sim.js', 'optimize.js');
+// Runs the optimizer off the page's main thread. HiGHS (highs.js 1.16.0, MIT, see
+// vendor/HIGHS-LICENSE) is loaded once per worker on the first job.
+importScripts('sim.js', 'optimize.js', 'vendor/highs.js');
 
-onmessage = (e) => {
+const highsReady = Module({ locateFile: (file) => `vendor/${file}` });
+
+onmessage = async (e) => {
     const { board, chips, options } = e.data;
-    const result = Auto9Optimize.optimize(board, chips, {
-        ...options,
-        onImprove: (r) => postMessage({ type: 'progress', result: r }),
-    });
-    postMessage({ type: 'done', result });
+    try {
+        const highs = await highsReady;
+        postMessage({ result: Auto9Optimize.optimize(highs, board, chips, options) });
+    } catch (err) {
+        postMessage({ error: err && err.message ? err.message : String(err) });
+    }
 };

@@ -1,6 +1,6 @@
 // RoboCop: Rogue City Auto-9 board planner.
 // Board data: data.js. Rules: sim.js. Save reading: save.js. Drawing: render.js.
-// Optimizer: optimize.js, run in optimize-worker.js.
+// Optimizer: optimize.js (integer program solved by HiGHS in vendor/), run in optimize-worker.js.
 
 const STORAGE_KEY = 'robocop-auto9';
 const STAT_NAMES = {
@@ -280,8 +280,9 @@ $('board').addEventListener('change', (e) => {
 
 // ---- optimizer ----
 
-const TIME_LIMIT_MS = 15000;
-const opt = { worker: null, before: null, best: null };
+const TIME_LIMIT_MS = 20000;
+// The worker loads HiGHS (~1.4 MB) on first use and is kept for later runs.
+const opt = { worker: null, busy: false, before: null };
 
 function buildWeights() {
     $('weights').replaceChildren(...Auto9Sim.STATS.map(stat => {
@@ -313,45 +314,59 @@ function renderOptimize() {
         });
         return el('label', { className: 'check' }, box, el('span', { textContent: perks.get(id).name }));
     }));
-    $('optimize').textContent = opt.worker ? 'stop' : 'optimize';
-    $('undo-optimize').hidden = !(opt.before && opt.before.boardId === state.boardId) || !!opt.worker;
+    $('optimize').textContent = opt.busy ? 'stop' : 'optimize';
+    $('undo-optimize').hidden = !(opt.before && opt.before.boardId === state.boardId) || opt.busy;
 }
 
 function optimizeStatus(text) {
     $('opt-status').textContent = text;
 }
 
-function showBest(result) {
-    if (!result.feasible) return;
-    opt.best = result;
-    setPlacements(result.placements);
-    ui.selected = null;
-    render();
-}
-
-function finishOptimize(result, stopped) {
-    if (opt.worker) opt.worker.terminate();
-    opt.worker = null;
-    if (result) showBest(result);
-    if (!opt.best) {
+function finishOptimize(result) {
+    opt.busy = false;
+    if (!result.feasible) {
         const needs = [...requiredPerks().map(id => perks.get(id).name), ...(state.optimize.noPenalty ? ['no penalties'] : [])];
-        optimizeStatus(`No layout with your chips gets ${needs.join(' + ') || 'any chip powered'}. Your layout was kept.`);
+        optimizeStatus(result.complete
+            ? `No layout with your chips gets ${needs.join(' + ') || 'any chip powered'}. Your layout was kept.`
+            : `No layout found in ${TIME_LIMIT_MS / 1000} s. Your layout was kept.`);
         opt.before = null;
-    } else if (stopped) optimizeStatus('Stopped. This is the best layout found so far.');
-    else if (result.complete) optimizeStatus('Best possible layout for these settings.');
-    else optimizeStatus(`Best layout found in ${TIME_LIMIT_MS / 1000} s. There are too many layouts to check them all, so a slightly better one may exist.`);
+    } else {
+        setPlacements(result.placements);
+        ui.selected = null;
+        optimizeStatus(result.complete
+            ? 'Best possible layout for these settings.'
+            : `Best layout found in ${TIME_LIMIT_MS / 1000} s; a slightly better one may exist.`);
+    }
     render();
 }
 
 function stopOptimize() {
-    if (opt.worker) finishOptimize(null, true);
+    if (!opt.busy) return;
+    // A running solve can't be interrupted, so drop the worker; the next run starts a new one.
+    opt.worker.terminate();
+    opt.worker = null;
+    opt.busy = false;
+    opt.before = null;
+    optimizeStatus('Stopped. Your layout is unchanged.');
+    render();
 }
 
 function startOptimize() {
     if (!state.chips.length) { toast('Load your save or add some chips first.', true); return; }
+    if (!opt.worker) {
+        opt.worker = new Worker('optimize-worker.js');
+        opt.worker.onmessage = (e) => {
+            if (e.data.error) {
+                opt.busy = false;
+                opt.before = null;
+                optimizeStatus(`The optimizer failed: ${e.data.error}`);
+                render();
+            } else finishOptimize(e.data.result);
+        };
+    }
     opt.before = { boardId: state.boardId, placements: placements().map(p => ({ ...p })) };
-    opt.best = null;
-    const job = {
+    opt.busy = true;
+    opt.worker.postMessage({
         board: board(),
         chips: state.chips.map(({ id, shape, rotation, boost }) => ({ id, shape, rotation, boost })),
         options: {
@@ -360,28 +375,12 @@ function startOptimize() {
             requiredPerks: requiredPerks(),
             timeLimitMs: TIME_LIMIT_MS,
         },
-    };
-    try {
-        opt.worker = new Worker('optimize-worker.js');
-    } catch {
-        // Workers are blocked when the page is opened from a file; search on the page instead.
-        optimizeStatus('Searching…');
-        setTimeout(() => finishOptimize(Auto9Optimize.optimize(job.board, job.chips, { ...job.options, timeLimitMs: 4000 }), false), 20);
-        return;
-    }
-    opt.worker.onmessage = (e) => {
-        if (e.data.type === 'progress') {
-            showBest(e.data.result);
-            optimizeStatus('Searching… showing the best layout so far.');
-        } else finishOptimize(e.data.result, false);
-    };
-    opt.worker.onerror = () => { finishOptimize(null, true); toast('The optimizer stopped with an error.', true); };
-    opt.worker.postMessage(job);
+    });
     optimizeStatus('Searching…');
     renderOptimize();
 }
 
-$('optimize').addEventListener('click', () => (opt.worker ? stopOptimize() : startOptimize()));
+$('optimize').addEventListener('click', () => (opt.busy ? stopOptimize() : startOptimize()));
 $('no-penalty').addEventListener('change', (e) => { state.optimize.noPenalty = e.target.checked; persist(); });
 $('undo-optimize').addEventListener('click', () => {
     setPlacements(opt.before.placements);

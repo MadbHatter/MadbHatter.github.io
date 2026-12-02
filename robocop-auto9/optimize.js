@@ -1,285 +1,192 @@
-// Finds the chip layout for a board that gives the best weighted stats, optionally with no
-// powered penalty and with chosen perks powered. Needs sim.js. No DOM here, so the same file
-// runs in the page's worker and under `node --test`.
+// Auto-9 optimizer: an integer linear program solved with HiGHS (vendor/highs.js + highs.wasm).
+// Needs sim.js. No DOM here, so the same file runs in the page's worker and under `node --test`.
 //
-// Search: grow the powered area out from the power supply. At each step take the slot on the
-// edge of the power that has the most valuable stat and either put a chip there that takes
-// power from that side, or leave the slot empty. Chips with the same connectors route power
-// the same way, so the search only picks a connector pattern per slot; at the end each
-// pattern's chips go best-boost-first to its best-weighted slots, which is optimal for that
-// routing. Branches that can no longer beat the best layout are cut.
+// Variables
+//   x[s,g]  chip group g (same connectors and boost) placed in stat slot s      binary
+//   p[v]    node v has power                                                     binary
+//   f[u,v]  power flow from node u to its neighbor v                             >= 0
+// Power is not optional in the game: whatever a powered node passes power to gets it.
+//   forced:     p[v] >= p[u] + out(u→v) + in(u→v) - 2      for every connection u→v
+//   supported:  flow from the power supply reaches every powered node (each uses 1 unit),
+//               and flow only runs along connections that conduct:
+//               f[u,v] <= N·p[u], f[u,v] <= N·out(u→v), f[u,v] <= N·in(u→v)
+// out(u→v) is 1 for traces and power, Σ x over the chips in u facing v for slots, 0 for
+// perks and penalties; in(u→v) likewise for the side of v facing u.
+// Chips: at most one per slot and only in a powered slot; each group at most its count.
+// Objective: maximize 1000·Σ boost·weight·x − powered penalty points (penalty = tie-break).
 
 const Auto9Optimize = (() => {
     const { DIRS, STATS } = Auto9Sim;
-    const bit = (dir) => 1 << DIRS.indexOf(dir);
-    const OPP = [2, 3, 0, 1]; // Top<->Down, Right<->Left by DIRS index
+    const OPP = { Top: 'Down', Down: 'Top', Left: 'Right', Right: 'Left' };
+    const SCALE = 1000;
 
-    // chips: [{ id, shape, rotation, boost }]
-    // options: { weights: { stat: whole number }, noPenalty, requiredPerks: [perkId], timeLimitMs,
-    //            onImprove(result) called with every better layout found }
-    // Score = Σ chip boost × its slot's stat weight; among equal scores, less powered penalty wins.
-    // Returns { placements: [{ slot, chipId }], score, penalty, foundMs, feasible, complete, explored };
-    // complete = the search finished, so no layout scores higher.
-    function optimize(board, chips, options = {}) {
+    function model(board, chips, options) {
         const weights = Object.fromEntries(STATS.map(s => [s, Math.max(0, Math.round((options.weights || {})[s] || 0))]));
-        const noPenalty = !!options.noPenalty;
-        const required = new Set(options.requiredPerks || []);
-        const started = Date.now();
-        const deadline = started + (options.timeLimitMs ?? 5000);
-
         const nodes = board.nodes;
-        const n = nodes.length;
-        const weightOf = (node) => (node.type === 'Stat' ? (weights[node.stat] || 0) : 0);
-        const routes = nodes.map(x => x.routes.reduce((m, d) => m | bit(d), 0));
-        const near = nodes.map(x => DIRS.map(d => {
-            const t = Auto9Sim.neighbor(board, x, d);
-            return t ? t.index : -1;
-        }));
-        const statSlots = nodes.filter(x => x.type === 'Stat').map(x => x.index);
-        const byWeight = [...statSlots].sort((a, b) => weightOf(nodes[b]) - weightOf(nodes[a]));
-        const perkNodes = (id) => nodes.filter(x => x.type === 'Perk' && x.perk === id).map(x => x.index);
-        const requiredNodes = [...required].map(perkNodes);
+        const N = nodes.length;
+        const has = (node, dir) => node.routes.includes(dir);
 
-        // Chips grouped by connector pattern; boosts sorted high to low.
+        // Chips with the same connectors and boost are interchangeable.
         const groups = new Map();
         for (const c of chips) {
-            const mask = Auto9Sim.connectors(c.shape, c.rotation).reduce((m, d) => m | bit(d), 0);
-            if (!groups.has(mask)) groups.set(mask, []);
-            groups.get(mask).push(c);
+            const sides = Auto9Sim.connectors(c.shape, c.rotation);
+            const key = `${DIRS.filter(d => sides.includes(d)).join('')}|${c.boost}`;
+            if (!groups.has(key)) groups.set(key, { sides, boost: c.boost, ids: [] });
+            groups.get(key).ids.push(c.id);
         }
-        const patterns = [...groups.entries()].map(([mask, list]) => ({ mask, chips: list.sort((a, b) => b.boost - a.boost) }));
-        const left = patterns.map(p => p.chips.length);
-        const allBoosts = chips.map(c => c.boost).sort((a, b) => b - a);
+        const G = [...groups.values()];
 
-        const powered = new Uint8Array(n);
-        const pattern = new Int8Array(n).fill(-1); // pattern index per stat slot, -1 = empty
-        const skipped = new Uint8Array(n); // entry sides already tried empty, per slot
-        let penaltyHit = 0;
-        // Penalties in whole percent points. Weighted boosts are whole numbers, so scaling them
-        // by SCALE (above any board's penalty total) makes penalty only a tie-break.
-        let penaltyPoints = 0;
-        const SCALE = 1000;
-        const points = (i) => Math.round(nodes[i].penalty * 100);
+        const objective = [];
+        const rows = [];
+        const binaries = [];
+        const bounds = [];
+        const row = (terms, op, rhs) => { if (terms.length) rows.push({ terms, op, rhs }); };
+        const x = (s, g) => `x_${s}_${g}`;
+        const p = (v) => `p_${v}`;
+        const f = (u, v) => `f_${u}_${v}`;
 
-        const outMask = (i) => {
-            const t = nodes[i].type;
-            if (t === 'Perk' || t === 'Penalty') return 0;
-            if (t === 'Stat') return pattern[i] < 0 ? 0 : routes[i] & patterns[pattern[i]].mask;
-            return routes[i];
+        // Which groups each slot can hold: the chip must be able to take power through a route.
+        const fits = new Map();
+        for (const n of nodes) {
+            if (n.type !== 'Stat') continue;
+            const list = [];
+            G.forEach((g, k) => { if (g.sides.some(d => has(n, d))) list.push(k); });
+            fits.set(n.index, list);
+            const w = weights[n.stat] || 0;
+            for (const k of list) {
+                binaries.push(x(n.index, k));
+                if (w) objective.push([SCALE * G[k].boost * w, x(n.index, k)]);
+            }
+            // one chip per slot, and only in a powered slot
+            row([...list.map(k => [1, x(n.index, k)]), [-1, p(n.index)]], '<=', 0);
+        }
+        G.forEach((g, k) => {
+            const terms = [];
+            for (const [s, list] of fits) if (list.includes(k)) terms.push([1, x(s, k)]);
+            row(terms, '<=', g.ids.length);
+        });
+
+        for (const n of nodes) {
+            binaries.push(p(n.index));
+            if (n.type === 'Start') bounds.push(`${p(n.index)} = 1`);
+            if (n.type === 'Penalty') {
+                if (options.noPenalty) bounds.push(`${p(n.index)} = 0`);
+                else objective.push([-Math.round(n.penalty * 100), p(n.index)]);
+            }
+        }
+
+        // Connection u→v as constant part plus chip terms, for "u passes power toward v" (out)
+        // and "v takes power from u" (in). null when it can never conduct.
+        function side(node, dir, passing) {
+            if (!has(node, dir)) return null;
+            if (node.type === 'Stat') {
+                const terms = fits.get(node.index).filter(k => G[k].sides.includes(dir)).map(k => [1, x(node.index, k)]);
+                return terms.length ? { c: 0, terms } : null;
+            }
+            if (passing && (node.type === 'Perk' || node.type === 'Penalty')) return null;
+            return { c: 1, terms: [] };
+        }
+
+        const inflow = new Map(nodes.map(n => [n.index, []]));
+        const outflow = new Map(nodes.map(n => [n.index, []]));
+        for (const u of nodes) {
+            for (const dir of DIRS) {
+                const v = Auto9Sim.neighbor(board, u, dir);
+                if (!v || v.type === 'Start') continue;
+                const out = side(u, dir, true);
+                const inn = out && side(v, OPP[dir], false);
+                if (!inn) continue;
+                const neg = (t) => t.map(([c, name]) => [-c, name]);
+                // forced
+                row([[1, p(v.index)], [-1, p(u.index)], ...neg(out.terms), ...neg(inn.terms)], '>=', -2 + out.c + inn.c);
+                // flow only along conducting connections
+                const fl = f(u.index, v.index);
+                bounds.push(`${fl} >= 0`);
+                row([[1, fl], [-N, p(u.index)]], '<=', 0);
+                if (!out.c) row([[1, fl], ...out.terms.map(([, name]) => [-N, name])], '<=', 0);
+                if (!inn.c) row([[1, fl], ...inn.terms.map(([, name]) => [-N, name])], '<=', 0);
+                outflow.get(u.index).push(fl);
+                inflow.get(v.index).push(fl);
+            }
+        }
+        for (const v of nodes) {
+            if (v.type === 'Start') continue;
+            // supported: inflow − outflow = p[v]
+            row([...inflow.get(v.index).map(n => [1, n]), ...outflow.get(v.index).map(n => [-1, n]), [-1, p(v.index)]], '=', 0);
+        }
+
+        const required = options.requiredPerks || [];
+        for (const id of required) {
+            const at = nodes.filter(n => n.type === 'Perk' && n.perk === id);
+            if (!at.length) return null; // perk not on this board
+            row(at.map(n => [1, p(n.index)]), '>=', 1);
+        }
+
+        const fmt = (terms) => {
+            const parts = terms.map(([c, name]) => `${c < 0 ? '-' : '+'} ${Math.abs(c)} ${name}`);
+            const lines = [];
+            for (let i = 0; i < parts.length; i += 8) lines.push(' ' + parts.slice(i, i + 8).join(' '));
+            return lines.join('\n') || ' 0 p_0';
         };
-        const inMask = (i) => (nodes[i].type === 'Stat' ? (pattern[i] < 0 ? 0 : routes[i] & patterns[pattern[i]].mask) : routes[i]);
+        const lp = [
+            'Maximize',
+            ' obj:',
+            fmt(objective),
+            'Subject To',
+            ...rows.map((r, i) => ` r${i}:\n${fmt(r.terms)}\n ${r.op} ${r.rhs}`),
+            'Bounds',
+            ...bounds.map(b => ` ${b}`),
+            'Binary',
+            ...binaries.map(b => ` ${b}`),
+            'End',
+        ].join('\n');
 
-        // Powers everything reachable from `start`; returns the nodes it switched on.
-        function spread(start) {
-            const added = [];
-            const queue = [...start];
-            for (const i of queue) { if (!powered[i]) { powered[i] = 1; added.push(i); } }
-            while (queue.length) {
-                const i = queue.pop();
-                const out = outMask(i);
-                for (let d = 0; d < 4; d++) {
-                    if (!(out & (1 << d))) continue;
-                    const t = near[i][d];
-                    if (t < 0 || powered[t] || !(inMask(t) & (1 << OPP[d]))) continue;
-                    powered[t] = 1;
-                    added.push(t);
-                    queue.push(t);
-                }
-            }
-            for (const i of added) if (nodes[i].type === 'Penalty') { penaltyHit++; penaltyPoints += points(i); }
-            return added;
-        }
-        function unspread(added) {
-            for (const i of added) {
-                powered[i] = 0;
-                if (nodes[i].type === 'Penalty') { penaltyHit--; penaltyPoints -= points(i); }
-            }
-        }
-
-        // Sides an empty slot could take power from right now.
-        function entrySides(i) {
-            let sides = 0;
-            for (let d = 0; d < 4; d++) {
-                if (!(routes[i] & (1 << d))) continue;
-                const t = near[i][d];
-                if (t >= 0 && powered[t] && (outMask(t) & (1 << OPP[d]))) sides |= 1 << d;
-            }
-            return sides & ~skipped[i];
-        }
-
-        // Best boost-weighted total for the slots in use: per pattern, best chips to best slots.
-        function layoutScore() {
-            let total = 0;
-            const bySlot = [];
-            patterns.forEach((p, k) => {
-                const slots = statSlots.filter(s => pattern[s] === k).sort((a, b) => weightOf(nodes[b]) - weightOf(nodes[a]));
-                slots.forEach((s, j) => {
-                    total += p.chips[j].boost * weightOf(nodes[s]);
-                    bySlot.push({ slot: s, chipId: p.chips[j].id });
-                });
-            });
-            return { total, bySlot };
-        }
-
-        // What power could still reach. An empty slot counts (and passes power on) only if some
-        // chip pattern still in hand takes power from a side it can be reached from and that
-        // wasn't tried empty; it then passes power through every side such a chip could have.
-        const reach = new Uint8Array(n);
-        const fill = new Uint8Array(n); // empty slots a chip could still be put into
-        const slotBest = new Uint8Array(n); // best boost any chip that fits there could bring
-        const inSides = new Uint8Array(n);
-        const out = new Uint8Array(n);
-        const nextBoost = (k) => patterns[k].chips[patterns[k].chips.length - left[k]].boost;
-        function potentialReach() {
-            reach.fill(0);
-            fill.fill(0);
-            slotBest.fill(0);
-            inSides.fill(0);
-            out.fill(0);
-            const queue = [];
-            for (let i = 0; i < n; i++) {
-                if (!powered[i]) continue;
-                reach[i] = 1;
-                out[i] = outMask(i);
-                queue.push(i);
-            }
-            while (queue.length) {
-                const i = queue.pop();
-                for (let d = 0; d < 4; d++) {
-                    if (!(out[i] & (1 << d))) continue;
-                    const t = near[i][d];
-                    if (t < 0 || powered[t]) continue;
-                    const side = 1 << OPP[d];
-                    if (!(routes[t] & side) || (inSides[t] & side)) continue;
-                    inSides[t] |= side;
-                    const type = nodes[t].type;
-                    let o = 0;
-                    if (type === 'Stat') {
-                        if (skipped[t] & side) continue;
-                        for (let k = 0; k < patterns.length; k++) {
-                            const m = patterns[k].mask;
-                            if (left[k] > 0 && (m & side) && !(m & skipped[t] & routes[t])) {
-                                o |= m & routes[t];
-                                slotBest[t] = Math.max(slotBest[t], nextBoost(k));
-                            }
-                        }
-                        if (!o) continue;
-                        fill[t] = 1;
-                    } else if (type !== 'Perk' && type !== 'Penalty') o = routes[t];
-                    reach[t] = 1;
-                    if ((out[t] | o) !== out[t]) { out[t] |= o; queue.push(t); }
-                }
-            }
-        }
-
-        // Upper bound on the score from here, minus the penalty already powered (it only grows).
-        // Two bounds, both valid, the smaller one is used: (1) the best chips overall go to the
-        // best-weighted usable slots; (2) every usable slot gets the best chip that fits it.
-        // -Infinity when a required perk can't be reached any more.
-        function cap() {
-            potentialReach();
-            for (const list of requiredNodes) if (!list.some(i => reach[i])) return -Infinity;
-            let shared = 0;
-            let each = 0;
-            let j = 0;
-            for (const s of byWeight) {
-                const used = pattern[s] >= 0;
-                if (!used && !fill[s]) continue;
-                const w = weightOf(nodes[s]);
-                if (j < allBoosts.length) shared += allBoosts[j++] * w;
-                each += (used ? patterns[pattern[s]].chips[0].boost : slotBest[s]) * w;
-            }
-            return Math.min(shared, each) * SCALE - penaltyPoints;
-        }
-
-        let best = null;
-        let explored = 0;
-        let complete = true;
-        let solved = false; // best already matches the bound for the whole board
-        let rootCap = Infinity;
-
-        function consider() {
-            for (const list of requiredNodes) if (!list.some(i => powered[i])) return;
-            const { total, bySlot } = layoutScore();
-            const score = total * SCALE - penaltyPoints;
-            if (best && score <= best.score) return;
-            best = { score, total, penalty: penaltyPoints / 100, placements: bySlot, foundMs: Date.now() - started };
-            if (best.score >= rootCap) solved = true;
-            if (options.onImprove) options.onImprove(result());
-        }
-
-        function search() {
-            if (solved) return true;
-            if (++explored % 2048 === 0 && Date.now() > deadline) { complete = false; return true; }
-            const c = cap();
-            if (c === -Infinity || (best && c <= best.score)) return false;
-
-            // Next slot: on the edge of the power, fewest fitting chip patterns first (they
-            // decide the most), then the highest stat weight.
-            let slot = -1;
-            let sides = 0;
-            let order = null;
-            for (const s of statSlots) {
-                if (pattern[s] >= 0) continue;
-                const e = entrySides(s);
-                if (!e) continue;
-                // A pattern that also faces a side tried empty before would repeat a layout
-                // already searched.
-                const fits = [];
-                for (let k = 0; k < patterns.length; k++) {
-                    const m = patterns[k].mask;
-                    if (left[k] > 0 && (m & e & routes[s]) && !(m & skipped[s] & routes[s])) fits.push(k);
-                }
-                if (slot < 0 || fits.length < order.length || (fits.length === order.length && weightOf(nodes[s]) > weightOf(nodes[slot]))) {
-                    slot = s;
-                    sides = e;
-                    order = fits;
-                }
-            }
-            if (slot < 0) { consider(); return false; }
-
-            order.sort((a, b) => nextBoost(b) - nextBoost(a)); // best chip first
-            for (const k of order) {
-                pattern[slot] = k;
-                left[k]--;
-                const added = spread([slot]);
-                const stop = !(noPenalty && penaltyHit) && search();
-                unspread(added);
-                left[k]++;
-                pattern[slot] = -1;
-                if (stop) return true;
-            }
-
-            const before = skipped[slot];
-            skipped[slot] |= sides;
-            const stop = search();
-            skipped[slot] = before;
-            return stop;
-        }
-
-        const startAdded = spread(nodes.filter(x => x.type === 'Start').map(x => x.index));
-        if (!(noPenalty && penaltyHit)) {
-            rootCap = cap();
-            search();
-        }
-        unspread(startAdded);
-
-        return result();
-
-        function result() {
-            return {
-                placements: best ? best.placements : [],
-                score: best ? best.total : 0,
-                penalty: best ? best.penalty : 0,
-                foundMs: best ? best.foundMs : 0,
-                feasible: !!best,
-                complete,
-                explored,
-            };
-        }
+        return { lp, groups: G, fits, weights };
     }
 
-    return { optimize, STATS };
+    // highs: a loaded HiGHS instance (see optimize-worker.js).
+    // options: { weights: { stat: whole number }, noPenalty, requiredPerks: [perkId], timeLimitMs }
+    // Returns { placements: [{ slot, chipId }], score, penalty, feasible, complete };
+    // complete = HiGHS proved it, so no layout scores higher (or, if not feasible, none exists).
+    function optimize(highs, board, chips, options = {}) {
+        const none = { placements: [], score: 0, penalty: 0, feasible: false, complete: true };
+        const m = model(board, chips, options);
+        if (!m) return none;
+        const sol = highs.solve(m.lp, {
+            time_limit: (options.timeLimitMs ?? 5000) / 1000,
+            mip_rel_gap: 0,
+            output_flag: false,
+        });
+        const complete = sol.Status === 'Optimal' || sol.Status === 'Infeasible';
+        if (sol.Status === 'Infeasible' || !sol.Columns) return { ...none, complete };
+        const value = (name) => (sol.Columns[name] ? sol.Columns[name].Primal : 0);
+
+        const placements = [];
+        const placed = new Map();
+        const taken = m.groups.map(() => 0);
+        let score = 0;
+        for (const [s, list] of m.fits) {
+            for (const k of list) {
+                if (value(`x_${s}_${k}`) < 0.5) continue;
+                const chipId = m.groups[k].ids[taken[k]++];
+                placements.push({ slot: s, chipId });
+                placed.set(s, chips.find(c => c.id === chipId));
+                score += m.groups[k].boost * (m.weights[board.nodes[s].stat] || 0);
+            }
+        }
+
+        // Check the answer with the game rules: on a time-out without a layout HiGHS returns
+        // all zeros, and this also catches any gap between the model and the simulator.
+        const r = Auto9Sim.simulate(board, placed);
+        const valid = [...placed.keys()].every(s => r.powered.has(s))
+            && !(options.noPenalty && r.penalties.length)
+            && (options.requiredPerks || []).every(id => r.perks.includes(id));
+        if (!valid) return { ...none, complete: false };
+        const points = r.penalties.reduce((a, x) => a + Math.round(x * 100), 0);
+        return { placements, score, penalty: points / 100, feasible: true, complete };
+    }
+
+    return { model, optimize };
 })();
 
 if (typeof module !== 'undefined') module.exports = Auto9Optimize;

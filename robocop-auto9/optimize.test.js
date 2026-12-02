@@ -12,6 +12,11 @@ vm.runInContext(src + '\nthis.auto9Data = auto9Data; this.Auto9Sim = Auto9Sim; t
 const { auto9Data, Auto9Sim: Sim, Auto9Optimize: Opt } = ctx;
 const board = (id) => auto9Data.boards.find(b => b.id === id);
 
+// The same HiGHS build the site ships.
+let highs;
+test.before(async () => { highs = await require('./vendor/highs.js')(); });
+const solve = (b, chips, options) => Opt.optimize(highs, b, chips, options);
+
 // The chips of a real Tier 4.2 build plus three spares, as [shape, rotation, boost].
 const CHIPS = [
     ['LShape', 0, 21], ['LShape', 2, 13], ['TShape', 2, 19], ['PassThrough', 0, 20], ['LShape', 3, 23],
@@ -32,7 +37,7 @@ function evaluate(b, placements, chips, weights) {
 
 test('beats or matches the hand-made Tier 4.2 build, and reports its own score honestly', () => {
     const b = board('Tier4_2');
-    const res = Opt.optimize(b, CHIPS, { weights: EVEN, timeLimitMs: 60000 });
+    const res = solve(b, CHIPS, { weights: EVEN, timeLimitMs: 60000 });
     const e = evaluate(b, res.placements, CHIPS, EVEN);
     assert.ok(res.complete);
     assert.ok(e.allPowered, 'every placed chip gets power');
@@ -43,16 +48,16 @@ test('beats or matches the hand-made Tier 4.2 build, and reports its own score h
 
 test('no-penalty and required perks are respected', () => {
     const b = board('Tier4_2');
-    const noPen = Opt.optimize(b, CHIPS, { weights: EVEN, noPenalty: true, timeLimitMs: 60000 });
+    const noPen = solve(b, CHIPS, { weights: EVEN, noPenalty: true, timeLimitMs: 60000 });
     assert.ok(noPen.feasible);
     assert.strictEqual(evaluate(b, noPen.placements, CHIPS, EVEN).r.penalties.length, 0);
 
-    const both = Opt.optimize(b, CHIPS, { weights: EVEN, requiredPerks: ['Piercer', 'LaserFocus'], timeLimitMs: 60000 });
+    const both = solve(b, CHIPS, { weights: EVEN, requiredPerks: ['Piercer', 'LaserFocus'], timeLimitMs: 60000 });
     assert.ok(both.feasible);
     const perks = evaluate(b, both.placements, CHIPS, EVEN).r.perks;
     for (const p of ['Piercer', 'LaserFocus']) assert.ok(perks.includes(p), p);
 
-    assert.strictEqual(Opt.optimize(b, CHIPS, { weights: EVEN, requiredPerks: ['AutoFeeder'] }).feasible, false, 'perk not on this board');
+    assert.strictEqual(solve(b, CHIPS, { weights: EVEN, requiredPerks: ['AutoFeeder'] }).feasible, false, 'perk not on this board');
 });
 
 // Every way to put some of `chips` into the board's slots (each chip at most once).
@@ -85,7 +90,7 @@ test('finds the true best layout on the tutorial board (checked by trying every 
     const chips = CHIPS.filter((c, i) => [0, 2, 3, 5, 11].includes(i));
     for (const weights of [EVEN, { WeaponDamage: 5, ReloadSpeed: 2, MagazineCapacity: 0, WeaponSpread: 1, ArmorPiercing: 3 }]) {
         for (const noPenalty of [false, true]) {
-            const res = Opt.optimize(b, chips, { weights, noPenalty, timeLimitMs: 60000 });
+            const res = solve(b, chips, { weights, noPenalty, timeLimitMs: 60000 });
             assert.ok(res.complete);
             assert.strictEqual(res.feasible ? res.score : -1, bruteForce(b, chips, weights, noPenalty), JSON.stringify({ weights, noPenalty }));
         }
@@ -95,7 +100,7 @@ test('finds the true best layout on the tutorial board (checked by trying every 
 test('weights steer chips toward the stats you care about', () => {
     const b = board('Tier4_2');
     const damage = { WeaponDamage: 5, MagazineCapacity: 0, WeaponSpread: 0, ReloadSpeed: 0, ArmorPiercing: 0 };
-    const res = Opt.optimize(b, CHIPS, { weights: damage, timeLimitMs: 60000 });
+    const res = solve(b, CHIPS, { weights: damage, timeLimitMs: 60000 });
     const e = evaluate(b, res.placements, CHIPS, damage);
     const damageSlots = b.nodes.filter(n => n.type === 'Stat' && n.stat === 'WeaponDamage').length;
     const top = CHIPS.map(c => c.boost).sort((x, y) => y - x).slice(0, damageSlots).reduce((a, x) => a + x, 0);
