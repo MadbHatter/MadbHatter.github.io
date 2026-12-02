@@ -1,0 +1,247 @@
+/* Auto-9 planner page. Builds on ../assets/base.css; the board itself is a canvas. */
+
+:root {
+    --game: #81ff9b;
+    --game-dim: #265131;
+    --game-bg: #08120d;
+    --perk: #eccd2a;
+    --penalty: #c82626;
+}
+
+.shell.wide {
+    width: min(100% - 32px, 1400px);
+}
+
+.board-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+select,
+input[type="number"] {
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-raised);
+    color: var(--fg);
+    font: inherit;
+    font-size: 14px;
+}
+
+.data-error {
+    color: var(--danger);
+}
+
+.hint,
+.sub {
+    color: var(--fg-muted);
+    font-size: 13px;
+}
+
+.sub {
+    margin: 18px 0 6px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+
+.layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr) 280px;
+    gap: 16px;
+    align-items: start;
+}
+
+@media (max-width: 1000px) {
+    .layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* ---- inventory ---- */
+
+.chip-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+    gap: 6px;
+}
+
+.chip-btn {
+    aspect-ratio: 1;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--game-bg);
+    cursor: pointer;
+}
+
+.chip-btn canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.chip-btn:hover,
+.chip-btn:focus-visible {
+    border-color: var(--game);
+    outline: none;
+}
+
+.chip-btn[aria-selected="true"] {
+    border-color: #fff;
+    box-shadow: 0 0 0 1px #fff;
+}
+
+.add-chip {
+    margin-top: 14px;
+    font-size: 14px;
+}
+
+.add-chip summary {
+    cursor: pointer;
+    color: var(--fg-muted);
+}
+
+.add-chip form {
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.field {
+    display: grid;
+    gap: 4px;
+}
+
+.field .label {
+    color: var(--fg-muted);
+    font-size: 13px;
+}
+
+/* ---- board ---- */
+
+.canvas-wrap {
+    overflow: auto;
+    border-radius: var(--radius);
+    background: var(--game-bg);
+}
+
+#canvas {
+    display: block;
+    margin: 0 auto;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+#canvas:focus-visible {
+    outline: 1px solid var(--game);
+}
+
+.board-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+    font-size: 14px;
+}
+
+.board-bar .spacer {
+    flex: 1;
+}
+
+.btn:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+.btn[hidden] {
+    display: none;
+}
+
+/* ---- stats (styled after the game's Auto-9 panel) ---- */
+
+.stat-list,
+.perk-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.stat-list li {
+    display: grid;
+    grid-template-columns: 18px 1fr auto;
+    gap: 2px 8px;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 13px;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+}
+
+.stat-icon,
+.perk-icon {
+    width: 18px;
+    height: 18px;
+    background: var(--accent);
+    -webkit-mask: var(--icon) center / contain no-repeat;
+    mask: var(--icon) center / contain no-repeat;
+}
+
+.stat-value {
+    font-variant-numeric: tabular-nums;
+}
+
+.stat-bar {
+    grid-column: 1 / -1;
+    height: 8px;
+    border: 1px solid var(--border);
+}
+
+.stat-bar span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+
+.tech {
+    margin-top: 14px;
+}
+
+.tech input {
+    width: 6em;
+}
+
+.perk-list li {
+    display: grid;
+    grid-template-columns: 22px 1fr;
+    gap: 0 8px;
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+.perk-list .perk-icon {
+    width: 22px;
+    height: 22px;
+    background: var(--perk);
+}
+
+.perk-list li.off {
+    opacity: .45;
+}
+
+.perk-list li.off .perk-icon {
+    background: var(--fg-dim);
+}
+
+.perk-list .desc {
+    grid-column: 2;
+    color: var(--fg-muted);
+    font-size: 13px;
+}
+
+.help p {
+    margin: 0 0 8px;
+    font-size: 14px;
+}

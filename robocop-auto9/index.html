@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <meta name="description" content="Plan Auto-9 chip boards for RoboCop: Rogue City. Load your save, place and rotate chips, see stats and perks.">
+    <title>RoboCop: Rogue City Auto-9 Planner</title>
+    <script src="../assets/crumbs.js" defer></script>
+    <link href="../assets/base.css" rel="stylesheet">
+    <link href="auto9.css" rel="stylesheet">
+</head>
+
+<body>
+    <main class="shell wide">
+        <header class="topbar">
+            <span class="crumbs prompt"><a href="../">~/madbhatter</a>/robocop-auto9</span>
+            <label class="board-pick">board
+                <select id="board" aria-label="Board"></select>
+            </label>
+            <button id="load-save" type="button" class="btn primary">load save…</button>
+            <input id="save-file" type="file" accept=".sav" hidden>
+        </header>
+
+        <p class="data-error" id="error" role="alert" hidden></p>
+
+        <div class="layout">
+            <section class="pane inventory">
+                <h1 class="pane-title">chips</h1>
+                <p class="hint" id="inventory-hint">Pick a chip, then click a slot on the board.</p>
+                <div class="chip-grid" id="chips" role="listbox" aria-label="Chips not on this board"></div>
+                <details class="add-chip">
+                    <summary>add a chip by hand</summary>
+                    <form id="add-chip-form">
+                        <label class="field">
+                            <span class="label">shape</span>
+                            <select id="add-shape">
+                                <option value="Omni">Omni (4 ways)</option>
+                                <option value="TShape">T (3 ways)</option>
+                                <option value="LShape">L (corner)</option>
+                                <option value="PassThrough">Straight</option>
+                                <option value="DeadEnd">Dead end (1 way)</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="label">boost <span class="muted">(% shown at Technology 0)</span></span>
+                            <input id="add-boost" type="number" min="1" max="99" value="15" required>
+                        </label>
+                        <button type="submit" class="btn small">add</button>
+                    </form>
+                </details>
+            </section>
+
+            <section class="pane board-pane">
+                <h1 class="pane-title" id="board-title">board</h1>
+                <div class="canvas-wrap" id="canvas-wrap">
+                    <canvas id="canvas" tabindex="0" aria-label="Board. Click a slot to place or select a chip."></canvas>
+                </div>
+                <div class="board-bar">
+                    <span id="selection" class="muted" aria-live="polite"></span>
+                    <span class="spacer"></span>
+                    <button id="rotate" type="button" class="btn small" disabled>rotate <kbd>R</kbd></button>
+                    <button id="remove" type="button" class="btn small" disabled>remove <kbd>Del</kbd></button>
+                    <button id="clear" type="button" class="btn small">clear board</button>
+                    <button id="revert" type="button" class="btn small" hidden>back to save</button>
+                </div>
+            </section>
+
+            <section class="pane stats">
+                <h1 class="pane-title">auto-9</h1>
+                <ul class="stat-list" id="stats"></ul>
+                <label class="field tech">
+                    <span class="label">Technology skill</span>
+                    <input id="technology" type="number" min="0" max="10" step="1" value="10">
+                </label>
+                <h2 class="sub">perks</h2>
+                <ul class="perk-list" id="perks"></ul>
+                <h2 class="sub">penalties</h2>
+                <p id="penalties" class="muted"></p>
+            </section>
+        </div>
+
+        <section class="pane help">
+            <h1 class="pane-title">where is my save?</h1>
+            <p>On PC (Steam), saves are in <code>%LOCALAPPDATA%\RoboCop\Saved\SaveGames</code>. Paste that into the
+                file dialog's address bar and pick your newest save (autosaves count). The file is read in your browser
+                and never uploaded. You can also drop a <code>.sav</code> file anywhere on this page.</p>
+            <p class="muted">Board layouts and textures come from the game files (version 1.7). Chip shapes, the power
+                rules and the stat formula were checked against real saves. How powered penalties lower your stats is not
+                known yet, so they are listed but not subtracted.</p>
+        </section>
+
+        <footer class="statusbar">
+            <span>click a slot to place the picked chip or select a chip</span>
+            <span><kbd>R</kbd> rotate (<kbd>Shift</kbd> back) · right-click rotates</span>
+            <span><kbd>Del</kbd> remove</span>
+            <span>your boards are saved in this browser</span>
+        </footer>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="data.js"></script>
+    <script src="sim.js"></script>
+    <script src="save.js"></script>
+    <script src="render.js"></script>
+    <script src="app.js"></script>
+</body>
+
+</html>
