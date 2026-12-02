@@ -117,10 +117,11 @@ function drawBoard() {
 // ---- panels ----
 
 function renderStats() {
+    const values = Auto9Sim.stats(result, state.technology);
     $('stats').replaceChildren(...Auto9Sim.STATS.map(stat => {
-        const pct = Auto9Sim.percent(result.boosts[stat], state.technology);
+        const pct = values[stat];
         const bar = el('span');
-        bar.style.width = `${Math.min(100, pct / 1.5)}%`;
+        bar.style.width = `${Math.max(0, Math.min(100, pct / 1.5))}%`;
         const icon = el('span', { className: 'stat-icon' });
         icon.style.setProperty('--icon', `url(img/stat_${stat}.png)`);
         return el('li', {}, icon, el('span', { textContent: STAT_NAMES[stat] }), el('span', { className: 'stat-value', textContent: `${pct}.0%` }), el('span', { className: 'stat-bar' }, bar));
@@ -136,8 +137,9 @@ function renderStats() {
         return el('li', { className: powered.has(id) ? '' : 'off' }, icon, el('span', { textContent: p.name + (powered.has(id) ? '' : ' (not powered)') }), el('span', { className: 'desc', textContent: p.description }));
     }));
 
-    $('penalties').textContent = result.penalties.length
-        ? `Powered: ${result.penalties.map(x => `−${Math.round(x * 100)}%`).join(', ')}. How these lower your stats isn't known yet, so they aren't subtracted.`
+    const pen = Auto9Sim.penaltyPoints(result);
+    $('penalties').textContent = pen
+        ? `Powered: ${result.penalties.map(x => `−${Math.round(x * 100)}%`).join(', ')}. That's −${pen}% on every stat (included above).`
         : 'None powered.';
 }
 
@@ -371,6 +373,7 @@ function startOptimize() {
         chips: state.chips.map(({ id, shape, rotation, boost }) => ({ id, shape, rotation, boost })),
         options: {
             weights: state.optimize.weights,
+            technology: state.technology,
             noPenalty: state.optimize.noPenalty,
             requiredPerks: requiredPerks(),
             timeLimitMs: TIME_LIMIT_MS,

@@ -86,8 +86,9 @@
 
                 <section class="pane optimize">
                     <h1 class="pane-title">optimize</h1>
-                    <p class="hint">How much each stat matters to you (0 = ignore). Uses all your chips; a chip can
-                        sit on several boards at once.</p>
+                    <p class="hint">How much each stat matters to you (0 = ignore). A powered penalty costs its
+                        percentage on every stat, so it's only taken when the chips behind it are worth more. Uses all
+                        your chips; a chip can sit on several boards at once.</p>
                     <div class="weights" id="weights"></div>
                     <label class="check"><input id="no-penalty" type="checkbox"> <span>No penalties</span></label>
                     <h2 class="sub">perks that must be powered</h2>
@@ -107,8 +108,9 @@
                 file dialog's address bar and pick your newest save (autosaves count). The file is read in your browser
                 and never uploaded. You can also drop a <code>.sav</code> file anywhere on this page.</p>
             <p class="muted">Board layouts and textures come from the game files (version 1.7). Chip shapes, the power
-                rules and the stat formula were checked against real saves. How powered penalties lower your stats is not
-                known yet, so they are listed but not subtracted.</p>
+                rules (perks pass power on, penalties don't) and the stat formula (chip boost × Technology factor, minus
+                every powered penalty on every stat) were checked against real saves. No save had a stat pushed below
+                0, so whether the game stops at 0 there is unknown.</p>
         </section>
 
         <footer class="statusbar">

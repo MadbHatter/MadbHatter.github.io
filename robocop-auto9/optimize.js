@@ -10,18 +10,24 @@
 //   supported:  flow from the power supply reaches every powered node (each uses 1 unit),
 //               and flow only runs along connections that conduct:
 //               f[u,v] <= N·p[u], f[u,v] <= N·out(u→v), f[u,v] <= N·in(u→v)
-// out(u→v) is 1 for traces and power, Σ x over the chips in u facing v for slots, 0 for
-// perks and penalties; in(u→v) likewise for the side of v facing u.
+// out(u→v) is 1 for traces, perks and power, Σ x over the chips in u facing v for slots, 0
+// for penalties; in(u→v) likewise for the side of v facing u.
 // Chips: at most one per slot and only in a powered slot; each group at most its count.
-// Objective: maximize 1000·Σ boost·weight·x − powered penalty points (penalty = tie-break).
+// Score: Σ over stats of weight × stat %, where stat % = Σ boost·(1 + tech/20) − Σ penalty %
+// (see sim.js). Tie-break: the highest total over all stats, so a chip that costs nothing
+// is placed even when its stat's weight is 0. Kept in whole numbers: ×20 for the tech factor,
+// and the tie-break (always under 5000 in size) sits below one point of the score (×TIE).
 
 const Auto9Optimize = (() => {
     const { DIRS, STATS } = Auto9Sim;
     const OPP = { Top: 'Down', Down: 'Top', Left: 'Right', Right: 'Left' };
-    const SCALE = 1000;
+    const TIE = 10000;
 
     function model(board, chips, options) {
         const weights = Object.fromEntries(STATS.map(s => [s, Math.max(0, Math.round((options.weights || {})[s] || 0))]));
+        const totalWeight = STATS.reduce((a, s) => a + weights[s], 0);
+        const factor = 20 + Math.max(0, Math.min(10, Math.round(options.technology ?? 0))); // 20 × (1 + tech/20)
+
         const nodes = board.nodes;
         const N = nodes.length;
         const has = (node, dir) => node.routes.includes(dir);
@@ -55,7 +61,7 @@ const Auto9Optimize = (() => {
             const w = weights[n.stat] || 0;
             for (const k of list) {
                 binaries.push(x(n.index, k));
-                if (w) objective.push([SCALE * G[k].boost * w, x(n.index, k)]);
+                objective.push([TIE * G[k].boost * w * factor + G[k].boost, x(n.index, k)]);
             }
             // one chip per slot, and only in a powered slot
             row([...list.map(k => [1, x(n.index, k)]), [-1, p(n.index)]], '<=', 0);
@@ -71,7 +77,10 @@ const Auto9Optimize = (() => {
             if (n.type === 'Start') bounds.push(`${p(n.index)} = 1`);
             if (n.type === 'Penalty') {
                 if (options.noPenalty) bounds.push(`${p(n.index)} = 0`);
-                else objective.push([-Math.round(n.penalty * 100), p(n.index)]);
+                else {
+                    const points = Math.round(n.penalty * 100);
+                    objective.push([-(TIE * 20 * points * totalWeight + STATS.length * points), p(n.index)]);
+                }
             }
         }
 
@@ -83,7 +92,7 @@ const Auto9Optimize = (() => {
                 const terms = fits.get(node.index).filter(k => G[k].sides.includes(dir)).map(k => [1, x(node.index, k)]);
                 return terms.length ? { c: 0, terms } : null;
             }
-            if (passing && (node.type === 'Perk' || node.type === 'Penalty')) return null;
+            if (passing && node.type === 'Penalty') return null;
             return { c: 1, terms: [] };
         }
 
@@ -141,13 +150,14 @@ const Auto9Optimize = (() => {
             'End',
         ].join('\n');
 
-        return { lp, groups: G, fits, weights };
+        return { lp, groups: G, fits, weights, factor };
     }
 
     // highs: a loaded HiGHS instance (see optimize-worker.js).
-    // options: { weights: { stat: whole number }, noPenalty, requiredPerks: [perkId], timeLimitMs }
-    // Returns { placements: [{ slot, chipId }], score, penalty, feasible, complete };
-    // complete = HiGHS proved it, so no layout scores higher (or, if not feasible, none exists).
+    // options: { weights: { stat: whole number }, technology, noPenalty, requiredPerks: [perkId], timeLimitMs }
+    // Returns { placements: [{ slot, chipId }], score, penalty, feasible, complete }; score is
+    // Σ weight × stat %. complete = HiGHS proved it, so no layout scores higher (or, if not
+    // feasible, that none exists).
     function optimize(highs, board, chips, options = {}) {
         const none = { placements: [], score: 0, penalty: 0, feasible: false, complete: true };
         const m = model(board, chips, options);
@@ -164,14 +174,12 @@ const Auto9Optimize = (() => {
         const placements = [];
         const placed = new Map();
         const taken = m.groups.map(() => 0);
-        let score = 0;
         for (const [s, list] of m.fits) {
             for (const k of list) {
                 if (value(`x_${s}_${k}`) < 0.5) continue;
                 const chipId = m.groups[k].ids[taken[k]++];
                 placements.push({ slot: s, chipId });
                 placed.set(s, chips.find(c => c.id === chipId));
-                score += m.groups[k].boost * (m.weights[board.nodes[s].stat] || 0);
             }
         }
 
@@ -182,7 +190,8 @@ const Auto9Optimize = (() => {
             && !(options.noPenalty && r.penalties.length)
             && (options.requiredPerks || []).every(id => r.perks.includes(id));
         if (!valid) return { ...none, complete: false };
-        const points = r.penalties.reduce((a, x) => a + Math.round(x * 100), 0);
+        const points = Auto9Sim.penaltyPoints(r);
+        const score = STATS.reduce((a, s) => a + m.weights[s] * (r.boosts[s] * m.factor / 20 - points), 0);
         return { placements, score, penalty: points / 100, feasible: true, complete };
     }
 

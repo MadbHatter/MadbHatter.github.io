@@ -15,7 +15,7 @@ const board = (id) => auto9Data.boards.find(b => b.id === id);
 // The same HiGHS build the site ships.
 let highs;
 test.before(async () => { highs = await require('./vendor/highs.js')(); });
-const solve = (b, chips, options) => Opt.optimize(highs, b, chips, options);
+const solve = (b, chips, options) => Opt.optimize(highs, b, chips, { technology: 10, ...options });
 
 // The chips of a real Tier 4.2 build plus three spares, as [shape, rotation, boost].
 const CHIPS = [
@@ -26,14 +26,16 @@ const CHIPS = [
 
 const EVEN = { MagazineCapacity: 1, WeaponSpread: 1, ReloadSpeed: 1, WeaponDamage: 1, ArmorPiercing: 1 };
 
-// Scores a layout with the simulator, independently of the optimizer.
+// Scores a layout with the simulator, independently of the optimizer:
+// Σ weight × (boost × (1 + tech/20) − powered penalty %), with Technology 10.
 function evaluate(b, placements, chips, weights) {
     const map = new Map(placements.map(p => [p.slot, chips.find(c => c.id === p.chipId)]));
     const r = Sim.simulate(b, map);
-    let score = 0;
-    for (const [slot, chip] of map) if (r.powered.has(slot)) score += chip.boost * (weights[b.nodes[slot].stat] || 0);
+    const pen = Sim.penaltyPoints(r);
+    const score = Sim.STATS.reduce((a, s) => a + (weights[s] || 0) * (r.boosts[s] * 1.5 - pen), 0);
     return { r, score, allPowered: [...map.keys()].every(s => r.powered.has(s)) };
 }
+const near = (a, b) => Math.abs(a - b) < 1e-9;
 
 test('beats or matches the hand-made Tier 4.2 build, and reports its own score honestly', () => {
     const b = board('Tier4_2');
@@ -41,8 +43,8 @@ test('beats or matches the hand-made Tier 4.2 build, and reports its own score h
     const e = evaluate(b, res.placements, CHIPS, EVEN);
     assert.ok(res.complete);
     assert.ok(e.allPowered, 'every placed chip gets power');
-    assert.strictEqual(res.score, e.score);
-    assert.ok(res.score >= 177, 'the saved build scores 177 with even weights');
+    assert.ok(near(res.score, e.score), `${res.score} vs ${e.score}`);
+    assert.ok(res.score >= 265.5, 'the saved build: 177 boost × 1.5, no penalties');
     assert.strictEqual(new Set(res.placements.map(p => p.chipId)).size, res.placements.length, 'no chip used twice');
 });
 
@@ -92,7 +94,7 @@ test('finds the true best layout on the tutorial board (checked by trying every 
         for (const noPenalty of [false, true]) {
             const res = solve(b, chips, { weights, noPenalty, timeLimitMs: 60000 });
             assert.ok(res.complete);
-            assert.strictEqual(res.feasible ? res.score : -1, bruteForce(b, chips, weights, noPenalty), JSON.stringify({ weights, noPenalty }));
+            assert.ok(near(res.feasible ? res.score : -1, bruteForce(b, chips, weights, noPenalty)), JSON.stringify({ weights, noPenalty }));
         }
     }
 });
@@ -106,4 +108,23 @@ test('weights steer chips toward the stats you care about', () => {
     const top = CHIPS.map(c => c.boost).sort((x, y) => y - x).slice(0, damageSlots).reduce((a, x) => a + x, 0);
     assert.ok(e.r.boosts.WeaponDamage >= 72, 'at least the saved build\'s damage');
     assert.ok(e.r.boosts.WeaponDamage <= top);
+});
+
+test('leaves no free chip unplaced, even for stats weighted 0', () => {
+    const damage = { WeaponDamage: 5, MagazineCapacity: 0, WeaponSpread: 0, ReloadSpeed: 0, ArmorPiercing: 0 };
+    for (const id of ['Tier4_2', 'Tier5_3', 'Tier6']) {
+        const b = board(id);
+        const res = solve(b, CHIPS, { weights: damage, timeLimitMs: 60000 });
+        const map = new Map(res.placements.map(p => [p.slot, CHIPS.find(c => c.id === p.chipId)]));
+        const base = Sim.simulate(b, map);
+        const used = new Set(res.placements.map(p => p.chipId));
+        for (const n of b.nodes.filter(x => x.type === 'Stat' && !map.has(x.index))) {
+            for (const c of CHIPS.filter(x => !used.has(x.id))) {
+                const r = Sim.simulate(b, new Map(map).set(n.index, c));
+                const free = r.powered.has(n.index) && [...map.keys()].every(s => r.powered.has(s))
+                    && Sim.penaltyPoints(r) === Sim.penaltyPoints(base);
+                assert.ok(!free, `${id}: chip ${c.id} could go in slot ${n.index} for free`);
+            }
+        }
+    }
 });
