@@ -70,18 +70,35 @@
                 </div>
             </section>
 
-            <section class="pane stats">
-                <h1 class="pane-title">auto-9</h1>
-                <ul class="stat-list" id="stats"></ul>
-                <label class="field tech">
-                    <span class="label">Technology skill</span>
-                    <input id="technology" type="number" min="0" max="10" step="1" value="10">
-                </label>
-                <h2 class="sub">perks</h2>
-                <ul class="perk-list" id="perks"></ul>
-                <h2 class="sub">penalties</h2>
-                <p id="penalties" class="muted"></p>
-            </section>
+            <div class="side">
+                <section class="pane stats">
+                    <h1 class="pane-title">auto-9</h1>
+                    <ul class="stat-list" id="stats"></ul>
+                    <label class="field tech">
+                        <span class="label">Technology skill</span>
+                        <input id="technology" type="number" min="0" max="10" step="1" value="10">
+                    </label>
+                    <h2 class="sub">perks</h2>
+                    <ul class="perk-list" id="perks"></ul>
+                    <h2 class="sub">penalties</h2>
+                    <p id="penalties" class="muted"></p>
+                </section>
+
+                <section class="pane optimize">
+                    <h1 class="pane-title">optimize</h1>
+                    <p class="hint">How much each stat matters to you (0 = ignore). Uses all your chips; a chip can
+                        sit on several boards at once.</p>
+                    <div class="weights" id="weights"></div>
+                    <label class="check"><input id="no-penalty" type="checkbox"> <span>No penalties</span></label>
+                    <h2 class="sub">perks that must be powered</h2>
+                    <div id="required-perks"></div>
+                    <div class="opt-bar">
+                        <button id="optimize" type="button" class="btn primary">optimize</button>
+                        <button id="undo-optimize" type="button" class="btn small" hidden>undo</button>
+                    </div>
+                    <p id="opt-status" class="muted" aria-live="polite"></p>
+                </section>
+            </div>
         </div>
 
         <section class="pane help">
@@ -106,6 +123,7 @@
     <script src="data.js"></script>
     <script src="sim.js"></script>
     <script src="save.js"></script>
+    <script src="optimize.js"></script>
     <script src="render.js"></script>
     <script src="app.js"></script>
 </body>
