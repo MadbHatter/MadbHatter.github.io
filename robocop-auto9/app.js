@@ -1,0 +1,346 @@
+// RoboCop: Rogue City Auto-9 board planner.
+// Board data: data.js. Rules: sim.js. Save reading: save.js. Drawing: render.js.
+
+const STORAGE_KEY = 'robocop-auto9';
+const STAT_NAMES = {
+    MagazineCapacity: 'Magazine capacity',
+    WeaponSpread: 'Weapons spread',
+    ReloadSpeed: 'Reload speed',
+    WeaponDamage: 'Weapon damage',
+    ArmorPiercing: 'Armor piercing',
+};
+const SHAPE_NAMES = { Omni: 'Omni', TShape: 'T', LShape: 'L', PassThrough: 'straight', DeadEnd: 'dead-end' };
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('canvas');
+const boards = new Map(auto9Data.boards.map(b => [b.id, b]));
+const perks = new Map(auto9Data.perks.map(p => [p.id, p]));
+
+function el(type, props = {}, ...children) {
+    const node = Object.assign(document.createElement(type), props);
+    node.append(...children);
+    return node;
+}
+
+function toast(message, isError = false) {
+    const t = $('toast');
+    t.textContent = message;
+    t.classList.toggle('error', isError);
+    t.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove('show'), isError ? 6000 : 3000);
+}
+
+const boardLabel = (b) => b.name.replace(/^Omni Board - /, '');
+
+// ---- state (saved in this browser, best effort) ----
+
+// chips: { id, shape, boost, tier, custom? }
+// placements: boardId -> [{ slot, chipId, rotation }]
+// save: what the last loaded save said, for "back to save"
+const state = { boardId: 'Tier2_Tutorial', technology: 10, chips: [], placements: {}, save: null };
+const ui = { picked: null, selected: null, hover: null };
+
+function load() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+        if (boards.has(saved.boardId)) state.boardId = saved.boardId;
+        if (Number.isInteger(saved.technology)) state.technology = saved.technology;
+        if (Array.isArray(saved.chips)) state.chips = saved.chips.filter(c => c && typeof c.id === 'string' && Auto9Sim.SHAPES[c.shape] && Number.isFinite(c.boost));
+        if (saved.placements && typeof saved.placements === 'object') state.placements = saved.placements;
+        if (saved.save && typeof saved.save === 'object') state.save = saved.save;
+    } catch { /* corrupt or blocked storage: start fresh */ }
+}
+
+function persist() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* private mode */ }
+}
+
+const board = () => boards.get(state.boardId);
+const chipById = (id) => state.chips.find(c => c.id === id);
+const placements = () => state.placements[state.boardId] || [];
+
+// slot -> chip with rotation, for chips you still own.
+function placedChips() {
+    const map = new Map();
+    for (const p of placements()) {
+        const chip = chipById(p.chipId);
+        if (chip) map.set(p.slot, { ...chip, rotation: p.rotation });
+    }
+    return map;
+}
+
+function setPlacements(list) {
+    state.placements[state.boardId] = list;
+    persist();
+}
+
+// ---- board drawing ----
+
+let geo = null;
+let result = null;
+
+function drawBoard() {
+    const b = board();
+    const chips = placedChips();
+    result = Auto9Sim.simulate(b, chips);
+    const cols = Math.max(...b.nodes.map(n => n.col)) + 1;
+    const cell = Math.max(44, Math.min(104, Math.floor($('canvas-wrap').clientWidth / (cols + 0.8))));
+    geo = Auto9Render.layout(b, cell);
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(geo.width * dpr);
+    canvas.height = Math.round(geo.height * dpr);
+    canvas.style.width = `${geo.width}px`;
+    canvas.style.height = `${geo.height}px`;
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const node = (i) => (i === null ? null : b.nodes[i]);
+    Auto9Render.drawBoard(ctx, b, geo, chips, result, { technology: state.technology, selected: node(ui.selected), hover: node(ui.hover) });
+}
+
+// ---- panels ----
+
+function renderStats() {
+    $('stats').replaceChildren(...Auto9Sim.STATS.map(stat => {
+        const pct = Auto9Sim.percent(result.boosts[stat], state.technology);
+        const bar = el('span');
+        bar.style.width = `${Math.min(100, pct / 1.5)}%`;
+        const icon = el('span', { className: 'stat-icon' });
+        icon.style.setProperty('--icon', `url(img/stat_${stat}.png)`);
+        return el('li', {}, icon, el('span', { textContent: STAT_NAMES[stat] }), el('span', { className: 'stat-value', textContent: `${pct}.0%` }), el('span', { className: 'stat-bar' }, bar));
+    }));
+
+    const onBoard = [...new Set(board().nodes.filter(n => n.type === 'Perk').map(n => n.perk))];
+    const powered = new Set(result.perks);
+    onBoard.sort((a, b) => powered.has(b) - powered.has(a));
+    $('perks').replaceChildren(...onBoard.map(id => {
+        const p = perks.get(id);
+        const icon = el('span', { className: 'perk-icon' });
+        icon.style.setProperty('--icon', `url(img/perk_${id}.png)`);
+        return el('li', { className: powered.has(id) ? '' : 'off' }, icon, el('span', { textContent: p.name + (powered.has(id) ? '' : ' (not powered)') }), el('span', { className: 'desc', textContent: p.description }));
+    }));
+
+    $('penalties').textContent = result.penalties.length
+        ? `Powered: ${result.penalties.map(x => `−${Math.round(x * 100)}%`).join(', ')}. How these lower your stats isn't known yet, so they aren't subtracted.`
+        : 'None powered.';
+}
+
+function chipCanvas(chip, size = 60) {
+    const c = el('canvas');
+    const dpr = window.devicePixelRatio || 1;
+    c.width = c.height = Math.round(size * dpr);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    Auto9Render.drawChip(ctx, size / 2, size / 2, size * 0.62, { ...chip, rotation: 0 }, { technology: state.technology });
+    return c;
+}
+
+function renderInventory() {
+    const used = new Set(placements().map(p => p.chipId));
+    const free = state.chips.filter(c => !used.has(c.id)).sort((a, b) => b.boost - a.boost);
+    if (ui.picked && !free.some(c => c.id === ui.picked)) ui.picked = null;
+    $('chips').replaceChildren(...free.map(chip => {
+        const pct = Auto9Sim.percent(chip.boost, state.technology);
+        const btn = el('button', {
+            type: 'button',
+            className: 'chip-btn',
+            title: `${SHAPE_NAMES[chip.shape]} chip, ${pct}%${chip.custom ? ' (added by hand, right-click to delete)' : ''}`,
+        }, chipCanvas(chip));
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', String(ui.picked === chip.id));
+        btn.addEventListener('click', () => { ui.picked = ui.picked === chip.id ? null : chip.id; render(); });
+        btn.addEventListener('contextmenu', (e) => {
+            if (!chip.custom) return;
+            e.preventDefault();
+            state.chips = state.chips.filter(c => c.id !== chip.id);
+            persist();
+            render();
+        });
+        return btn;
+    }));
+
+    const missing = placements().filter(p => !chipById(p.chipId)).length;
+    $('inventory-hint').textContent = !state.chips.length
+        ? 'Load your save, or add chips by hand below.'
+        : !free.length
+            ? 'Every chip is on this board.'
+            : ui.picked ? 'Now click a slot on the board.' : 'Pick a chip, then click a slot on the board.';
+    if (missing) $('inventory-hint').textContent += ` ${missing} chip${missing > 1 ? 's' : ''} saved on this board ${missing > 1 ? 'are' : 'is'} no longer in your inventory.`;
+}
+
+function describe(n) {
+    if (!n) return '';
+    const on = result.powered.has(n.index) ? 'powered' : 'not powered';
+    switch (n.type) {
+        case 'Stat': {
+            const chip = placedChips().get(n.index);
+            if (!chip) return `Empty ${STAT_NAMES[n.stat].toLowerCase()} slot.`;
+            return `${STAT_NAMES[n.stat]}: ${SHAPE_NAMES[chip.shape]} chip, +${Auto9Sim.percent(chip.boost, state.technology)}%, turned ${chip.rotation * 90}°, ${on}.`;
+        }
+        case 'Perk': return `${perks.get(n.perk).name} (${on}): ${perks.get(n.perk).description}`;
+        case 'Penalty': return `Penalty −${Math.round(n.penalty * 100)}%, ${on}.`;
+        case 'Start': return 'Power supply.';
+        default: return '';
+    }
+}
+
+function renderBoardSelect() {
+    const owned = new Set(state.save ? state.save.owned : []);
+    $('board').replaceChildren(...auto9Data.boards.map(b => el('option', { value: b.id, textContent: boardLabel(b) + (owned.has(b.id) ? '  ✓' : ''), selected: b.id === state.boardId })));
+}
+
+function render() {
+    $('board-title').textContent = boardLabel(board()).toLowerCase();
+    drawBoard();
+    renderStats();
+    renderInventory();
+    const sel = ui.selected === null ? null : board().nodes[ui.selected];
+    const hasChip = sel && placedChips().has(sel.index);
+    $('selection').textContent = describe(sel);
+    $('rotate').disabled = $('remove').disabled = !hasChip;
+    $('revert').hidden = !(state.save && state.save.boards[state.boardId]);
+}
+
+// ---- editing ----
+
+function placeChip(slot, chipId) {
+    const chip = chipById(chipId);
+    const others = new Map([...placedChips()].filter(([s]) => s !== slot));
+    const rotation = Auto9Sim.bestRotation(board(), others, slot, chip);
+    setPlacements([...placements().filter(p => p.slot !== slot), { slot, chipId, rotation }]);
+}
+
+function rotateChip(slot, step) {
+    setPlacements(placements().map(p => (p.slot === slot ? { ...p, rotation: (p.rotation + step + 4) % 4 } : p)));
+}
+
+function removeChip(slot) {
+    setPlacements(placements().filter(p => p.slot !== slot));
+}
+
+function canvasNode(e) {
+    const rect = canvas.getBoundingClientRect();
+    return geo && Auto9Render.nodeAt(board(), geo, e.clientX - rect.left, e.clientY - rect.top);
+}
+
+canvas.addEventListener('click', (e) => {
+    const n = canvasNode(e);
+    if (n && n.type === 'Stat' && ui.picked) {
+        placeChip(n.index, ui.picked);
+        ui.picked = null;
+    }
+    ui.selected = n ? n.index : null;
+    render();
+});
+
+canvas.addEventListener('contextmenu', (e) => {
+    const n = canvasNode(e);
+    if (!n || !placedChips().has(n.index)) return;
+    e.preventDefault();
+    ui.selected = n.index;
+    rotateChip(n.index, e.shiftKey ? -1 : 1);
+    render();
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    const n = canvasNode(e);
+    const index = n ? n.index : null;
+    if (index !== ui.hover) { ui.hover = index; drawBoard(); }
+});
+
+canvas.addEventListener('mouseleave', () => { ui.hover = null; drawBoard(); });
+
+document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea')) return;
+    const slot = ui.selected;
+    const hasChip = slot !== null && placedChips().has(slot);
+    if ((e.key === 'r' || e.key === 'R') && hasChip) rotateChip(slot, e.shiftKey ? -1 : 1);
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && hasChip) removeChip(slot);
+    else if (e.key === 'Escape') { ui.picked = null; ui.selected = null; }
+    else return;
+    e.preventDefault();
+    render();
+});
+
+$('rotate').addEventListener('click', () => { rotateChip(ui.selected, 1); render(); });
+$('remove').addEventListener('click', () => { removeChip(ui.selected); render(); });
+$('clear').addEventListener('click', () => { setPlacements([]); ui.selected = null; render(); });
+$('revert').addEventListener('click', () => {
+    setPlacements(state.save.boards[state.boardId].map(p => ({ ...p })));
+    ui.selected = null;
+    render();
+});
+
+$('board').addEventListener('change', (e) => {
+    state.boardId = e.target.value;
+    ui.selected = ui.hover = null;
+    persist();
+    render();
+});
+
+$('technology').addEventListener('input', (e) => {
+    const v = Math.round(Number(e.target.value));
+    if (!Number.isFinite(v) || v < 0 || v > 10) return;
+    state.technology = v;
+    persist();
+    render();
+});
+
+$('add-chip-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const boost = Math.round(Number($('add-boost').value));
+    if (!(boost >= 1 && boost <= 99)) { toast('Boost must be between 1 and 99.', true); return; }
+    const chip = { id: `custom-${Date.now().toString(36)}`, shape: $('add-shape').value, boost, tier: 0, custom: true };
+    state.chips.push(chip);
+    ui.picked = chip.id;
+    persist();
+    render();
+});
+
+// ---- save import ----
+
+async function importSave(file) {
+    try {
+        const s = await Auto9Save.load(new Uint8Array(await file.arrayBuffer()));
+        if (!Object.keys(s.boards).length) throw new Error('this save has no Auto-9 boards yet');
+        const known = Object.keys(s.boards).filter(id => boards.has(id));
+        state.chips = [...state.chips.filter(c => c.custom), ...s.chips];
+        for (const id of known) state.placements[id] = s.boards[id];
+        if (s.technology !== null) state.technology = s.technology;
+        if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
+        state.save = { name: file.name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
+        ui.picked = ui.selected = null;
+        persist();
+        renderBoardSelect();
+        $('technology').value = state.technology;
+        render();
+        toast(`Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}.`);
+    } catch (err) {
+        toast(`Couldn't read ${file.name}: ${err.message}`, true);
+    }
+}
+
+$('load-save').addEventListener('click', () => $('save-file').click());
+$('save-file').addEventListener('change', (e) => {
+    if (e.target.files[0]) importSave(e.target.files[0]);
+    e.target.value = '';
+});
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) importSave(file);
+});
+
+// ---- start ----
+
+load();
+renderBoardSelect();
+$('technology').value = state.technology;
+new ResizeObserver(() => { if (geo) drawBoard(); }).observe($('canvas-wrap'));
+Auto9Render.load(auto9Data.perks.map(p => p.id))
+    .then(render)
+    .catch((err) => {
+        $('error').textContent = `Couldn't load the board graphics: ${err.message}`;
+        $('error').hidden = false;
+    });
