@@ -45,16 +45,31 @@ test('a chip turned away from the power cuts off everything behind it', () => {
     assert.strictEqual(r.perks.length, 0);
 });
 
-test('perks and penalties take power but do not pass it on', () => {
-    for (const type of ['Perk', 'Penalty']) {
-        const nodes = [
-            { index: 0, row: 0, col: 0, type: 'Start', routes: ['Right'] },
-            { index: 1, row: 0, col: 1, type, routes: ['Left', 'Right'], perk: 'MoreGore', penalty: 0.1 },
-            { index: 2, row: 0, col: 2, type: 'Base', routes: ['Left'] },
-        ];
-        const r = Sim.simulate({ nodes }, new Map());
-        assert.deepStrictEqual([...r.powered].sort(), [0, 1], type);
-    }
+// A real Tier 5.3 build (save "24 - Downtown", Technology 10) with what the game stored for it.
+const TIER5_3 = [
+    [4, 'PassThrough', 1, 24], [3, 'DeadEnd', 2, 25], [15, 'LShape', 3, 28], [30, 'Omni', 2, 20],
+    [7, 'PassThrough', 1, 22], [11, 'PassThrough', 3, 23], [10, 'PassThrough', 2, 22], [6, 'PassThrough', 3, 17],
+    [1, 'DeadEnd', 2, 12], [24, 'TShape', 1, 17], [21, 'Omni', 1, 20], [25, 'PassThrough', 0, 23],
+];
+
+test('perks pass power on and penalties come off every stat, as in a real save', () => {
+    const r = Sim.simulate(board('Tier5_3'), chips(TIER5_3));
+    // Full Auto is only reachable through the More Gore perk; the game had it active.
+    assert.deepStrictEqual([...r.perks].sort(), ['AutoFeeder', 'FullAutoMode', 'LaserFocus', 'MoreGore']);
+    assert.strictEqual(Sim.penaltyPoints(r), 40);
+    // The game stored these exact stat values: boost × 1.5 − 40.
+    const stored = { MagazineCapacity: 36.5, WeaponSpread: 32, ReloadSpeed: 20, WeaponDamage: 68, ArmorPiercing: 23 };
+    for (const s of Sim.STATS) assert.strictEqual(r.boosts[s] * 1.5 - 40, stored[s], s);
+    assert.deepStrictEqual({ ...Sim.stats(r, 10) }, { MagazineCapacity: 36, WeaponSpread: 32, ReloadSpeed: 20, WeaponDamage: 68, ArmorPiercing: 23 });
+});
+
+test('penalties take power but do not pass it on', () => {
+    const nodes = [
+        { index: 0, row: 0, col: 0, type: 'Start', routes: ['Right'] },
+        { index: 1, row: 0, col: 1, type: 'Penalty', routes: ['Left', 'Right'], penalty: 0.1 },
+        { index: 2, row: 0, col: 2, type: 'Base', routes: ['Left'] },
+    ];
+    assert.deepStrictEqual([...Sim.simulate({ nodes }, new Map()).powered].sort(), [0, 1]);
 });
 
 test('chip connectors turn clockwise with RotationOffset', () => {

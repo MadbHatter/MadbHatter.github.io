@@ -7,9 +7,13 @@
 //   their routes).
 // - A Stat node only conducts with a chip in it. Power has to enter through one of the
 //   chip's connectors and leaves through the others, limited to the node's routes.
-// - Perk and Penalty nodes are end points: reaching one switches it on.
-// - A powered chip adds Boost × (1 + Technology / 20) percent to its node's stat.
-//   The game shows that rounded half to even (19.5 → 20, 28.5 → 28).
+// - Perks pass power on along their traces like a trace does; reaching one switches it on.
+//   Penalty nodes are end points (none has a second trace anyway).
+// - Stat % = Σ powered chip Boost × (1 + Technology / 20) − Σ powered penalty %, the same
+//   penalty taken off every stat. The game shows the chip part rounded half to even
+//   (19.5 → 20, 28.5 → 28). Checked against every save: perks passing power is what makes
+//   Full Auto active on a Tier 5.3 build. No save has a stat pushed below 0, so whether the
+//   game stops at 0 is unknown; it isn't clamped here.
 
 const Auto9Sim = (() => {
     const DIRS = ['Top', 'Right', 'Down', 'Left']; // clockwise
@@ -71,7 +75,7 @@ const Auto9Sim = (() => {
         }
         while (queue.length) {
             const node = queue.pop();
-            if (node.type === 'Perk' || node.type === 'Penalty') continue; // end points
+            if (node.type === 'Penalty') continue; // end point
             for (const dir of conducting(node, chips) || []) {
                 const next = neighbor(board, node, dir);
                 if (!next || powered.has(next.index)) continue;
@@ -113,7 +117,18 @@ const Auto9Sim = (() => {
         return roundHalfEven(boost * (20 + technology), 20);
     }
 
-    return { DIRS, OPPOSITE, STATS, SHAPES, connectors, neighbor, simulate, percent };
+    // Penalty percentage points powered in a simulate() result.
+    function penaltyPoints(result) {
+        return result.penalties.reduce((a, x) => a + Math.round(x * 100), 0);
+    }
+
+    // Each stat's percent as the game's Auto-9 panel shows it, for a simulate() result.
+    function stats(result, technology) {
+        const pen = penaltyPoints(result);
+        return Object.fromEntries(STATS.map(s => [s, percent(result.boosts[s], technology) - pen]));
+    }
+
+    return { DIRS, OPPOSITE, STATS, SHAPES, connectors, neighbor, simulate, percent, penaltyPoints, stats };
 })();
 
 if (typeof module !== 'undefined') module.exports = Auto9Sim;
