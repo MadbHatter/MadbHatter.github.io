@@ -213,6 +213,62 @@ input[type="number"] {
     width: 6em;
 }
 
+/* ---- optimizer ---- */
+
+.side > .pane + .pane {
+    margin-top: 28px;
+}
+
+.weights {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 14px;
+}
+
+.weight {
+    display: grid;
+    grid-template-columns: 1fr 96px 1.5ch;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.weight input {
+    width: 100%;
+    accent-color: var(--accent);
+}
+
+.weight output {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    color: var(--fg-muted);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.check input {
+    accent-color: var(--accent);
+}
+
+.opt-bar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 14px;
+}
+
+#opt-status {
+    margin: 10px 0 0;
+    font-size: 13px;
+}
+
 .perk-list li {
     display: grid;
     grid-template-columns: 22px 1fr;

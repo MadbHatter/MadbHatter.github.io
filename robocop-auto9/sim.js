@@ -17,7 +17,8 @@ const Auto9Sim = (() => {
     const OPPOSITE = { Top: 'Down', Down: 'Top', Left: 'Right', Right: 'Left' };
     const STATS = ['MagazineCapacity', 'WeaponSpread', 'ReloadSpeed', 'WeaponDamage', 'ArmorPiercing'];
 
-    // Chip connectors at rotation 0. Each rotation step turns the chip 90° clockwise.
+    // Chip connectors at RotationOffset 0; each step turns them 90° clockwise. Every chip
+    // drops with a fixed RotationOffset (the game has no way to turn a chip).
     const SHAPES = {
         Omni: ['Top', 'Right', 'Down', 'Left'],
         TShape: ['Left', 'Right', 'Down'],
@@ -112,29 +113,7 @@ const Auto9Sim = (() => {
         return roundHalfEven(boost * (20 + technology), 20);
     }
 
-    // Rotation for `chip` in `slot` that powers the most chips, then reaches the most perks,
-    // then the least penalty; lowest rotation on ties.
-    function bestRotation(board, chips, slot, chip) {
-        let best = 0;
-        let bestScore = null;
-        for (let rotation = 0; rotation < 4; rotation++) {
-            const trial = new Map(chips).set(slot, { ...chip, rotation });
-            const r = simulate(board, trial);
-            const score = [
-                [...trial.keys()].filter(s => r.powered.has(s)).length,
-                r.perks.length,
-                -r.penalties.reduce((a, b) => a + b, 0),
-            ];
-            const diff = bestScore && score.map((v, i) => v - bestScore[i]).find(d => d !== 0);
-            if (!bestScore || diff > 0) {
-                best = rotation;
-                bestScore = score;
-            }
-        }
-        return best;
-    }
-
-    return { DIRS, OPPOSITE, STATS, SHAPES, connectors, neighbor, simulate, percent, bestRotation };
+    return { DIRS, OPPOSITE, STATS, SHAPES, connectors, neighbor, simulate, percent };
 })();
 
 if (typeof module !== 'undefined') module.exports = Auto9Sim;
