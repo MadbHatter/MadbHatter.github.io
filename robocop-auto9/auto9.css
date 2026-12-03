@@ -320,6 +320,10 @@ body.dragging * {
     font-size: 13px;
 }
 
+.help {
+    margin-bottom: 26px; /* room for the titles of the panes below */
+}
+
 .help p {
     margin: 0 0 8px;
     font-size: 14px;
