@@ -236,22 +236,19 @@ body.dragging * {
     width: 6em;
 }
 
-/* ---- side panel tabs ---- */
+/* ---- tabs (as on the Stellaris page) ---- */
 
-.side > .tabs {
+.tabs {
     display: flex;
     gap: 4px;
-    margin-bottom: 18px; /* room for the pane title on the border below */
 }
 
 .tab {
     padding: 4px 10px;
     border: 1px solid transparent;
     border-radius: var(--radius);
-    background: none;
     color: var(--fg-muted);
-    font: inherit;
-    cursor: pointer;
+    text-decoration: none;
 }
 
 .tab:hover {
@@ -264,15 +261,19 @@ body.dragging * {
     color: var(--accent);
 }
 
+.panel[hidden] {
+    display: none;
+}
+
+.side > .pane + .pane {
+    margin-top: 28px;
+}
+
 /* ---- missions ---- */
 
 .mission-list {
-    position: relative; /* offsetTop of the missions is measured from here */
-    max-height: calc(100vh - 260px); /* scrolls on its own, so the board stays in view */
-    min-height: 240px;
     margin: 0;
     padding: 0;
-    overflow-y: auto;
     list-style: none;
 }
 

@@ -35,7 +35,6 @@ function toast(message, isError = false) {
 const boardLabel = (b) => b.name.replace(/^Omni Board - /, '');
 // "?v=N" from index.html's script tag, passed on to the optimizer worker (see index.html).
 const VERSION_QUERY = new URL(document.currentScript.src).search;
-const TABS = ['stats', 'optimize', 'missions'];
 
 // ---- state (saved in this browser, best effort) ----
 
@@ -44,7 +43,6 @@ const TABS = ['stats', 'optimize', 'missions'];
 // placements: boardId -> [{ slot, chipId }]
 // save: what the last loaded save said, for "back to save"
 // optimize: stat weights (0-5), no-penalty switch, perks that must be powered per board
-// tab: the side panel tab shown
 const state = {
     boardId: 'Tier2_Tutorial',
     technology: 10,
@@ -52,10 +50,9 @@ const state = {
     placements: {},
     save: null,
     optimize: { weights: Object.fromEntries(Auto9Sim.STATS.map(s => [s, 1])), noPenalty: false, required: {} },
-    tab: 'stats',
 };
-// openMissions: missions expanded in the missions tab
-// scrollToSave: the missions list still has to scroll to the save's mission
+// openMissions: missions expanded on the missions tab
+// scrollToSave: the missions page still has to scroll to the save's mission
 const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true };
 
 function load() {
@@ -66,7 +63,6 @@ function load() {
         if (Array.isArray(saved.chips)) state.chips = saved.chips.filter(c => c && typeof c.id === 'string' && Auto9Sim.SHAPES[c.shape] && Number.isInteger(c.rotation) && Number.isFinite(c.boost));
         if (saved.placements && typeof saved.placements === 'object') state.placements = saved.placements;
         if (saved.save && typeof saved.save === 'object') state.save = saved.save;
-        if (TABS.includes(saved.tab)) state.tab = saved.tab;
         const o = saved.optimize;
         if (o && typeof o === 'object') {
             for (const s of Auto9Sim.STATS) if (Number.isInteger(o.weights?.[s]) && o.weights[s] >= 0 && o.weights[s] <= 5) state.optimize.weights[s] = o.weights[s];
@@ -246,7 +242,7 @@ function renderMissions() {
     const here = saveMission();
     const number = (m) => Number(m.mission.slice(0, 2));
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-    $('missions').replaceChildren(...auto9Data.missions.map(m => {
+    $('mission-list').replaceChildren(...auto9Data.missions.map(m => {
         const found = auto9Data.boards.filter(b => b.found.some(f => f.mission === m.mission));
         const containers = Object.entries(m.containers);
         const count = containers.reduce((a, [, n]) => a + n, 0);
@@ -263,7 +259,7 @@ function renderMissions() {
         if (main.length) body.append(el('p', { className: 'muted', title: main.map(q => q.brief).join('\n\n'), textContent: `Story: ${main.map(q => q.name).join(', ')}` }));
         if (found.length) {
             body.append(el('ul', { className: 'mission-items' }, ...found.map(b => el('li', {},
-                el('button', { type: 'button', className: 'board-link', textContent: boardLabel(b) + (owned.has(b.id) ? ' ✓' : ''), onclick: () => selectBoard(b.id) }),
+                el('button', { type: 'button', className: 'board-link', textContent: boardLabel(b) + (owned.has(b.id) ? ' ✓' : ''), onclick: () => openBoard(b.id) }),
                 ` ${b.found.filter(f => f.mission === m.mission).map(f => f.place).join(', ')}.${b.hint ? ` ${b.hint}` : ''}`))));
         }
         if (count) {
@@ -287,13 +283,13 @@ function renderMissions() {
     }));
 }
 
-// Scrolls the missions list to the save's mission, once per start or save import, the first
-// time the list is visible (a hidden list has no layout to measure) and built.
+// Scrolls the missions page to the save's mission, once per start or save import, the first
+// time the page is shown (a hidden page has no layout to scroll to) and the list is built.
 function scrollToSaveMission() {
-    const current = $('missions').querySelector('.mission.current');
-    if (!ui.scrollToSave || $('panel-missions').hidden || !current) return;
+    const current = $('mission-list').querySelector('.mission.current');
+    if (!ui.scrollToSave || $('missions').hidden || !current) return;
     ui.scrollToSave = false;
-    $('missions').scrollTop = current.parentElement.offsetTop - 8;
+    current.scrollIntoView({ block: 'center' });
 }
 
 function render() {
@@ -441,6 +437,8 @@ function dropChip(d) {
 
 document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea')) return;
+    if (e.key === '1' || e.key === '2') { tabs[+e.key - 1].click(); return; }
+    if ($('planner').hidden) return; // the keys below act on the board
     const slot = ui.selected;
     const hasChip = slot !== null && placedChips().has(slot);
     if ((e.key === 'Delete' || e.key === 'Backspace') && hasChip) removeChip(slot);
@@ -667,29 +665,33 @@ document.addEventListener('drop', (e) => {
     if (file) importSave(file);
 });
 
-// ---- side panel tabs ----
+// ---- tabs (driven by the URL hash so each tab is linkable, like the Stellaris page) ----
 
-function showTab(name) {
-    for (const t of TABS) {
-        const tab = $(`tab-${t}`);
-        tab.setAttribute('aria-selected', String(t === name));
-        tab.tabIndex = t === name ? 0 : -1;
-        $(`panel-${t}`).hidden = t !== name;
+const tabs = [...document.querySelectorAll('.tab')];
+
+function showTab() {
+    const active = tabs.find(t => t.hash === location.hash) ?? tabs[0];
+    for (const t of tabs) {
+        const on = t === active;
+        t.setAttribute('aria-selected', on);
+        $(t.getAttribute('aria-controls')).hidden = !on;
     }
     scrollToSaveMission();
 }
 
-for (const t of TABS) {
-    $(`tab-${t}`).addEventListener('click', () => { state.tab = t; persist(); showTab(t); });
+tabs.forEach(t => t.addEventListener('click', (e) => {
+    e.preventDefault();
+    history.replaceState(null, '', t.hash);
+    showTab();
+}));
+window.addEventListener('hashchange', showTab);
+
+// A board link on the missions page: show that board in the planner.
+function openBoard(id) {
+    selectBoard(id);
+    tabs[0].click();
+    document.querySelector('.board-pane').scrollIntoView({ block: 'start' });
 }
-// Arrow keys move between tabs, as in other tab strips.
-document.querySelector('.side > .tabs').addEventListener('keydown', (e) => {
-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!step) return;
-    const next = TABS[(TABS.indexOf(state.tab) + step + TABS.length) % TABS.length];
-    $(`tab-${next}`).click();
-    $(`tab-${next}`).focus();
-});
 
 // ---- start ----
 
@@ -697,7 +699,7 @@ load();
 buildWeights();
 renderBoardSelect();
 $('technology').value = state.technology;
-showTab(state.tab);
+showTab();
 if (saveMission()) ui.openMissions.add(saveMission().mission);
 renderMissions();
 scrollToSaveMission();
