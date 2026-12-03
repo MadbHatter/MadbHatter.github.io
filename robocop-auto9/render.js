@@ -144,7 +144,8 @@ const Auto9Render = (() => {
     }
 
     // chips: slot -> { shape, rotation, boost, tier }; result: Auto9Sim.simulate output.
-    function drawBoard(ctx, board, geo, chips, result, { technology = 10, selected = null, hover = null } = {}) {
+    // target: { node, ok } = where a dragged chip would land; outlined green if it can go there, else red.
+    function drawBoard(ctx, board, geo, chips, result, { technology = 10, selected = null, hover = null, target = null } = {}) {
         const { cell, pad, width, height } = geo;
         ctx.fillStyle = C.bg;
         ctx.fillRect(0, 0, width, height);
@@ -207,6 +208,13 @@ const Auto9Render = (() => {
             ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
             ctx.lineWidth = 2;
             ctx.strokeRect(cx - cell / 2 + 3, cy - cell / 2 + 3, cell - 6, cell - 6);
+        }
+
+        if (target && target.node) {
+            const [cx, cy] = center(target.node);
+            ctx.strokeStyle = target.ok ? C.line : C.penalty;
+            ctx.lineWidth = 3;
+            ctx.strokeRect(cx - cell / 2 + 2, cy - cell / 2 + 2, cell - 4, cell - 4);
         }
     }
 

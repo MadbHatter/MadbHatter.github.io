@@ -98,7 +98,8 @@ let result = null;
 
 function drawBoard() {
     const b = board();
-    const chips = placedChips();
+    const dragging = drag && drag.active;
+    const chips = dragging ? dragPreview(placedChips()) : placedChips();
     result = Auto9Sim.simulate(b, chips);
     const cols = Math.max(...b.nodes.map(n => n.col)) + 1;
     const cell = Math.max(44, Math.min(104, Math.floor($('canvas-wrap').clientWidth / (cols + 0.8))));
@@ -111,7 +112,13 @@ function drawBoard() {
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const node = (i) => (i === null ? null : b.nodes[i]);
-    Auto9Render.drawBoard(ctx, b, geo, chips, result, { technology: state.technology, selected: node(ui.selected), hover: node(ui.hover) });
+    const over = dragging && drag.over && drag.over.node;
+    Auto9Render.drawBoard(ctx, b, geo, chips, result, {
+        technology: state.technology,
+        selected: dragging ? null : node(ui.selected),
+        hover: dragging ? null : node(ui.hover),
+        target: over ? { node: over, ok: over.type === 'Stat' } : null,
+    });
 }
 
 // ---- panels ----
@@ -166,7 +173,12 @@ function renderInventory() {
         }, chipCanvas(chip));
         btn.setAttribute('role', 'option');
         btn.setAttribute('aria-selected', String(ui.picked === chip.id));
-        btn.addEventListener('click', () => { ui.picked = ui.picked === chip.id ? null : chip.id; render(); });
+        btn.addEventListener('pointerdown', (e) => startPress(e, chip.id, null, btn));
+        btn.addEventListener('click', () => {
+            if (suppressClick) return;
+            ui.picked = ui.picked === chip.id ? null : chip.id;
+            render();
+        });
         btn.addEventListener('contextmenu', (e) => {
             if (!chip.custom) return;
             e.preventDefault();
@@ -182,7 +194,7 @@ function renderInventory() {
         ? 'Load your save, or add chips by hand below.'
         : !free.length
             ? 'Every chip is on this board.'
-            : ui.picked ? 'Now click a slot on the board.' : 'Pick a chip, then click a slot on the board.';
+            : ui.picked ? 'Now click a slot on the board.' : 'Drag a chip onto a slot, or pick it and click a slot.';
     if (missing) $('inventory-hint').textContent += ` ${missing} chip${missing > 1 ? 's' : ''} saved on this board ${missing > 1 ? 'are' : 'is'} no longer in your inventory.`;
 }
 
@@ -246,6 +258,7 @@ function canvasNode(e) {
 }
 
 canvas.addEventListener('click', (e) => {
+    if (suppressClick) return;
     const n = canvasNode(e);
     if (n && n.type === 'Stat' && ui.picked) {
         placeChip(n.index, ui.picked);
@@ -256,18 +269,114 @@ canvas.addEventListener('click', (e) => {
 });
 
 canvas.addEventListener('mousemove', (e) => {
+    if (drag && drag.active) return;
     const n = canvasNode(e);
     const index = n ? n.index : null;
     if (index !== ui.hover) { ui.hover = index; drawBoard(); }
 });
 
-canvas.addEventListener('mouseleave', () => { ui.hover = null; drawBoard(); });
+canvas.addEventListener('mouseleave', () => { if (!drag) { ui.hover = null; drawBoard(); } });
+
+// ---- drag & drop (pointer events, so mouse, touch and pen work the same) ----
+// Drag a chip from the list onto a slot, or a placed chip to another slot (it swaps with the
+// chip there) or off the board (it goes back to the list). A press only turns into a drag
+// after it moves DRAG_START px, so clicking to pick and place works as before.
+
+const DRAG_START = 6;
+// { chipId, from: slot or null (from the list), x0, y0, pointerId, active, ghost, over }
+// over: { node } while the pointer is over the board (node null between cells), null off it.
+let drag = null;
+let suppressClick = false; // the click that ends a drag must not also pick or select
+
+canvas.addEventListener('pointerdown', (e) => {
+    const n = canvasNode(e);
+    const p = n && placements().find(x => x.slot === n.index && chipById(x.chipId));
+    if (p) startPress(e, p.chipId, n.index, canvas);
+});
+
+function startPress(e, chipId, from, element) {
+    if (e.button !== 0 || drag) return;
+    drag = { chipId, from, x0: e.clientX, y0: e.clientY, pointerId: e.pointerId, active: false, ghost: null, over: null };
+    element.setPointerCapture(e.pointerId);
+}
+
+function overBoard(e) {
+    const r = canvas.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+    return inside ? { node: canvasNode(e) } : null;
+}
+
+// The placed chips as they'd be if the dragged chip were dropped where the pointer is.
+function dragPreview(chips) {
+    const next = new Map(chips);
+    if (drag.from !== null) next.delete(drag.from);
+    const n = drag.over && drag.over.node;
+    if (n && n.type === 'Stat') {
+        const there = next.get(n.index);
+        next.set(n.index, chipById(drag.chipId));
+        if (there && drag.from !== null) next.set(drag.from, there);
+    }
+    return next;
+}
+
+window.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+        if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < DRAG_START) return;
+        drag.active = true;
+        ui.picked = null;
+        const size = Math.round(geo.cell * 0.72 / 0.62); // same chip size as on the board
+        drag.ghost = chipCanvas(chipById(drag.chipId), size);
+        drag.ghost.className = 'drag-ghost';
+        drag.ghost.style.width = drag.ghost.style.height = `${size}px`;
+        document.body.append(drag.ghost);
+        document.body.classList.add('dragging');
+        renderInventory();
+    }
+    const half = drag.ghost.offsetWidth / 2;
+    drag.ghost.style.transform = `translate(${e.clientX - half}px, ${e.clientY - half}px)`;
+    const over = overBoard(e);
+    const changed = (over === null) !== (drag.over === null) || (over && over.node) !== (drag.over && drag.over.node);
+    drag.over = over;
+    if (changed) drawBoard();
+});
+
+window.addEventListener('pointerup', (e) => { if (drag && e.pointerId === drag.pointerId) endDrag(true); });
+window.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.pointerId) endDrag(false); });
+
+function endDrag(drop) {
+    const d = drag;
+    drag = null;
+    if (!d.active) return; // just a click; the click handlers take it from here
+    d.ghost.remove();
+    document.body.classList.remove('dragging');
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 0);
+    if (drop) dropChip(d);
+    render();
+}
+
+function dropChip(d) {
+    if (!d.over) { // off the board: a placed chip goes back to the list
+        if (d.from !== null) { removeChip(d.from); ui.selected = null; }
+        return;
+    }
+    const n = d.over.node;
+    if (!n || n.type !== 'Stat' || n.index === d.from) return; // not a slot: nothing changes
+    const there = placements().find(p => p.slot === n.index);
+    const list = placements().filter(p => p.slot !== n.index && p.slot !== d.from);
+    list.push({ slot: n.index, chipId: d.chipId });
+    if (there && d.from !== null) list.push({ slot: d.from, chipId: there.chipId }); // swap
+    setPlacements(list);
+    ui.selected = n.index;
+}
 
 document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea')) return;
     const slot = ui.selected;
     const hasChip = slot !== null && placedChips().has(slot);
     if ((e.key === 'Delete' || e.key === 'Backspace') && hasChip) removeChip(slot);
+    else if (e.key === 'Escape' && drag && drag.active) endDrag(false);
     else if (e.key === 'Escape') { ui.picked = null; ui.selected = null; }
     else return;
     e.preventDefault();
