@@ -73,7 +73,9 @@ input[type="number"] {
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--game-bg);
-    cursor: pointer;
+    cursor: grab;
+    touch-action: none; /* a touch on a chip drags it instead of scrolling */
+    user-select: none;
 }
 
 .chip-btn canvas {
@@ -131,11 +133,32 @@ input[type="number"] {
     display: block;
     margin: 0 auto;
     cursor: pointer;
-    touch-action: manipulation;
+    touch-action: none; /* chips on the board can be dragged by touch */
+    user-select: none;
+}
+
+.drag-ghost {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 10;
+    pointer-events: none;
+    opacity: .9;
+}
+
+body.dragging,
+body.dragging * {
+    cursor: grabbing !important;
 }
 
 #canvas:focus-visible {
     outline: 1px solid var(--game);
+}
+
+.where {
+    margin: 0 0 10px;
+    color: var(--fg-muted);
+    font-size: 13px;
 }
 
 .board-bar {
