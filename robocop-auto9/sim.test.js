@@ -36,6 +36,19 @@ test('chip percents round half to even like the game (Technology 10)', () => {
     assert.strictEqual(Sim.percent(20, 0), 20);
 });
 
+test('found chips get stronger after missions 10 and 19', () => {
+    const ranges = [1, 10, 11, 19, 20, 27].map(n => [...Sim.chipBoostRange(n)]);
+    assert.deepStrictEqual(ranges, [[10, 15], [10, 15], [15, 20], [15, 20], [20, 25], [20, 25]]);
+});
+
+test('every board location and save level points at exactly one mission', () => {
+    const names = new Set(auto9Data.missions.map(m => m.mission));
+    for (const b of auto9Data.boards) for (const f of b.found) assert.ok(names.has(f.mission), `${b.id}: ${f.mission}`);
+    const levels = auto9Data.missions.flatMap(m => m.levels);
+    assert.strictEqual(new Set(levels).size, levels.length);
+    assert.ok(levels.includes('L19_INT_Sewers_ALL') && auto9Data.missions.find(m => m.levels.includes('L19_INT_Sewers_ALL')).mission === '20 - Downtown');
+});
+
 test('a chip turned away from the power cuts off everything behind it', () => {
     // The straight chip in slot 18 carries power left-right; turned upright it blocks.
     const turned = TIER4_2.map(c => (c[0] === 18 ? [18, 'PassThrough', 1, 20] : c));

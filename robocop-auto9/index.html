@@ -25,6 +25,17 @@
 
         <p class="data-error" id="error" role="alert" hidden></p>
 
+        <section class="pane help">
+            <h1 class="pane-title">where is my save?</h1>
+            <p>On PC (Steam), saves are in <code>%LOCALAPPDATA%\RoboCop\Saved\SaveGames</code>. Paste that into the
+                file dialog's address bar and pick your newest save (autosaves count). The file is read in your browser
+                and never uploaded. You can also drop a <code>.sav</code> file anywhere on this page.</p>
+            <p class="muted">Board layouts and textures come from the game files (version 1.7). Chip shapes, the power
+                rules (perks pass power on, penalties don't) and the stat formula (chip boost × Technology factor, minus
+                every powered penalty on every stat) were checked against real saves. No save had a stat pushed below
+                0, so whether the game stops at 0 there is unknown.</p>
+        </section>
+
         <div class="layout">
             <section class="pane inventory">
                 <h1 class="pane-title">chips</h1>
@@ -72,7 +83,13 @@
             </section>
 
             <div class="side">
-                <section class="pane stats">
+                <nav class="tabs" role="tablist" aria-label="Side panel">
+                    <button class="tab" type="button" role="tab" id="tab-stats" aria-controls="panel-stats">auto-9</button>
+                    <button class="tab" type="button" role="tab" id="tab-optimize" aria-controls="panel-optimize">optimize</button>
+                    <button class="tab" type="button" role="tab" id="tab-missions" aria-controls="panel-missions">missions</button>
+                </nav>
+
+                <section class="pane stats" id="panel-stats" role="tabpanel" aria-labelledby="tab-stats">
                     <h1 class="pane-title">auto-9</h1>
                     <ul class="stat-list" id="stats"></ul>
                     <label class="field tech">
@@ -85,7 +102,7 @@
                     <p id="penalties" class="muted"></p>
                 </section>
 
-                <section class="pane optimize">
+                <section class="pane optimize" id="panel-optimize" role="tabpanel" aria-labelledby="tab-optimize" hidden>
                     <h1 class="pane-title">optimize</h1>
                     <p class="hint">How much each stat matters to you (0 = ignore). A powered penalty costs its
                         percentage on every stat, so it's only taken when the chips behind it are worth more. Uses all
@@ -100,19 +117,16 @@
                     </div>
                     <p id="opt-status" class="muted" aria-live="polite"></p>
                 </section>
+
+                <section class="pane missions" id="panel-missions" role="tabpanel" aria-labelledby="tab-missions" hidden>
+                    <h1 class="pane-title">missions</h1>
+                    <p class="hint">Boards, chips and quests per mission, from the game files. Chips only come from
+                        OCP containers (1–3 chips each) and from merging. Leaving a mission's area ends its side
+                        quests; some are picked up at the police station a mission earlier.</p>
+                    <ol class="mission-list" id="missions"></ol>
+                </section>
             </div>
         </div>
-
-        <section class="pane help">
-            <h1 class="pane-title">where is my save?</h1>
-            <p>On PC (Steam), saves are in <code>%LOCALAPPDATA%\RoboCop\Saved\SaveGames</code>. Paste that into the
-                file dialog's address bar and pick your newest save (autosaves count). The file is read in your browser
-                and never uploaded. You can also drop a <code>.sav</code> file anywhere on this page.</p>
-            <p class="muted">Board layouts and textures come from the game files (version 1.7). Chip shapes, the power
-                rules (perks pass power on, penalties don't) and the stat formula (chip boost × Technology factor, minus
-                every powered penalty on every stat) were checked against real saves. No save had a stat pushed below
-                0, so whether the game stops at 0 there is unknown.</p>
-        </section>
 
         <footer class="statusbar">
             <span>drag a chip onto a slot (onto a chip to swap, off the board to remove), or pick it and click a slot</span>
