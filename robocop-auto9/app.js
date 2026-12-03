@@ -33,6 +33,8 @@ function toast(message, isError = false) {
 }
 
 const boardLabel = (b) => b.name.replace(/^Omni Board - /, '');
+// "?v=N" from index.html's script tag, passed on to the optimizer worker (see index.html).
+const VERSION_QUERY = new URL(document.currentScript.src).search;
 const TABS = ['stats', 'optimize', 'missions'];
 
 // ---- state (saved in this browser, best effort) ----
@@ -544,7 +546,7 @@ function stopOptimize() {
 function startOptimize() {
     if (!state.chips.length) { toast('Load your save or add some chips first.', true); return; }
     if (!opt.worker) {
-        opt.worker = new Worker('optimize-worker.js');
+        opt.worker = new Worker(`optimize-worker.js${VERSION_QUERY}`);
         opt.worker.onmessage = (e) => {
             if (e.data.error) {
                 opt.busy = false;
