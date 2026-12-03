@@ -33,6 +33,7 @@ function toast(message, isError = false) {
 }
 
 const boardLabel = (b) => b.name.replace(/^Omni Board - /, '');
+const TABS = ['stats', 'optimize', 'missions'];
 
 // ---- state (saved in this browser, best effort) ----
 
@@ -41,6 +42,7 @@ const boardLabel = (b) => b.name.replace(/^Omni Board - /, '');
 // placements: boardId -> [{ slot, chipId }]
 // save: what the last loaded save said, for "back to save"
 // optimize: stat weights (0-5), no-penalty switch, perks that must be powered per board
+// tab: the side panel tab shown
 const state = {
     boardId: 'Tier2_Tutorial',
     technology: 10,
@@ -48,8 +50,11 @@ const state = {
     placements: {},
     save: null,
     optimize: { weights: Object.fromEntries(Auto9Sim.STATS.map(s => [s, 1])), noPenalty: false, required: {} },
+    tab: 'stats',
 };
-const ui = { picked: null, selected: null, hover: null };
+// openMissions: missions expanded in the missions tab
+// scrollToSave: the missions list still has to scroll to the save's mission
+const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true };
 
 function load() {
     try {
@@ -59,6 +64,7 @@ function load() {
         if (Array.isArray(saved.chips)) state.chips = saved.chips.filter(c => c && typeof c.id === 'string' && Auto9Sim.SHAPES[c.shape] && Number.isInteger(c.rotation) && Number.isFinite(c.boost));
         if (saved.placements && typeof saved.placements === 'object') state.placements = saved.placements;
         if (saved.save && typeof saved.save === 'object') state.save = saved.save;
+        if (TABS.includes(saved.tab)) state.tab = saved.tab;
         const o = saved.optimize;
         if (o && typeof o === 'object') {
             for (const s of Auto9Sim.STATS) if (Number.isInteger(o.weights?.[s]) && o.weights[s] >= 0 && o.weights[s] <= 5) state.optimize.weights[s] = o.weights[s];
@@ -228,6 +234,66 @@ function renderWhere() {
         : 'Not placed in any level of this game.';
 }
 
+// The mission a save was made in, from the level it names (interiors included).
+const saveMission = () => state.save && auto9Data.missions.find(m => m.levels.includes(state.save.level));
+
+// Missions tab: boards, chip containers and quests per mission. Rebuilt on start, on a save
+// import and on Technology changes; which missions are expanded lives in ui.openMissions.
+function renderMissions() {
+    const owned = new Set(state.save ? state.save.owned : []);
+    const here = saveMission();
+    const number = (m) => Number(m.mission.slice(0, 2));
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    $('missions').replaceChildren(...auto9Data.missions.map(m => {
+        const found = auto9Data.boards.filter(b => b.found.some(f => f.mission === m.mission));
+        const containers = Object.entries(m.containers);
+        const count = containers.reduce((a, [, n]) => a + n, 0);
+        const main = m.quests.filter(q => q.category === 'Primary');
+        const side = m.quests.filter(q => q.category === 'Secondary');
+        const other = m.quests.filter(q => q.category !== 'Primary' && q.category !== 'Secondary');
+        const tags = [
+            found.length && plural(found.length, 'board'),
+            count && plural(count, 'chip container'),
+            side.length && plural(side.length, 'side quest'),
+        ].filter(Boolean);
+
+        const body = el('div', { className: 'mission-body' });
+        if (main.length) body.append(el('p', { className: 'muted', title: main.map(q => q.brief).join('\n\n'), textContent: `Story: ${main.map(q => q.name).join(', ')}` }));
+        if (found.length) {
+            body.append(el('ul', { className: 'mission-items' }, ...found.map(b => el('li', {},
+                el('button', { type: 'button', className: 'board-link', textContent: boardLabel(b) + (owned.has(b.id) ? ' ✓' : ''), onclick: () => selectBoard(b.id) }),
+                ` ${b.found.filter(f => f.mission === m.mission).map(f => f.place).join(', ')}.${b.hint ? ` ${b.hint}` : ''}`))));
+        }
+        if (count) {
+            const [lo, hi] = Auto9Sim.chipBoostRange(number(m));
+            const where = containers.map(([place, n]) => (n > 1 ? `${place} ×${n}` : place)).join(', ');
+            body.append(el('p', { textContent: `${plural(count, 'OCP container')}: ${where}. Chips here: ${Auto9Sim.percent(lo, state.technology)}–${Auto9Sim.percent(hi, state.technology)}% at Technology ${state.technology}.` }));
+        }
+        if (side.length) body.append(el('ul', { className: 'mission-items' }, ...side.map(q => el('li', { title: q.brief || '', textContent: `Side quest: ${q.name}` }))));
+        if (other.length) body.append(el('p', { className: 'muted', textContent: `Also: ${other.map(q => q.name).join(', ')}.` }));
+        if (!found.length && !count && !side.length) body.append(el('p', { className: 'muted', textContent: 'No boards, chips or side quests.' }));
+
+        const head = el('summary', {},
+            el('span', { className: 'num', textContent: String(number(m)) }),
+            el('span', { className: 'title', textContent: m.mission.slice(5) }),
+            ...(m === here ? [el('span', { className: 'here', textContent: 'your save' })] : []),
+            ...(tags.length ? [el('span', { className: 'tags', textContent: tags.join(' · ') })] : []));
+        const past = here && number(m) < number(here);
+        const details = el('details', { className: `mission${m === here ? ' current' : ''}${past ? ' past' : ''}`, open: ui.openMissions.has(m.mission) }, head, body);
+        details.addEventListener('toggle', () => { if (details.open) ui.openMissions.add(m.mission); else ui.openMissions.delete(m.mission); });
+        return el('li', {}, details);
+    }));
+}
+
+// Scrolls the missions list to the save's mission, once per start or save import, the first
+// time the list is visible (a hidden list has no layout to measure) and built.
+function scrollToSaveMission() {
+    const current = $('missions').querySelector('.mission.current');
+    if (!ui.scrollToSave || $('panel-missions').hidden || !current) return;
+    ui.scrollToSave = false;
+    $('missions').scrollTop = current.parentElement.offsetTop - 8;
+}
+
 function render() {
     $('board-title').textContent = boardLabel(board()).toLowerCase();
     renderWhere();
@@ -391,13 +457,16 @@ $('revert').addEventListener('click', () => {
     render();
 });
 
-$('board').addEventListener('change', (e) => {
+function selectBoard(id) {
     stopOptimize();
-    state.boardId = e.target.value;
+    state.boardId = id;
+    $('board').value = id;
     ui.selected = ui.hover = null;
     persist();
     render();
-});
+}
+
+$('board').addEventListener('change', (e) => selectBoard(e.target.value));
 
 // ---- optimizer ----
 
@@ -517,6 +586,7 @@ $('technology').addEventListener('input', (e) => {
     state.technology = v;
     persist();
     render();
+    renderMissions();
 });
 
 // Orientations that differ for the picked shape, labeled by the sides the chip connects.
@@ -567,11 +637,16 @@ async function importSave(file) {
         if (s.technology !== null) state.technology = s.technology;
         if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
         state.save = { name: file.name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
+        const here = saveMission();
+        if (here) ui.openMissions.add(here.mission);
         ui.picked = ui.selected = null;
         persist();
         renderBoardSelect();
         $('technology').value = state.technology;
         render();
+        renderMissions();
+        ui.scrollToSave = true;
+        scrollToSaveMission();
         toast(`Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}.`);
     } catch (err) {
         toast(`Couldn't read ${file.name}: ${err.message}`, true);
@@ -590,12 +665,40 @@ document.addEventListener('drop', (e) => {
     if (file) importSave(file);
 });
 
+// ---- side panel tabs ----
+
+function showTab(name) {
+    for (const t of TABS) {
+        const tab = $(`tab-${t}`);
+        tab.setAttribute('aria-selected', String(t === name));
+        tab.tabIndex = t === name ? 0 : -1;
+        $(`panel-${t}`).hidden = t !== name;
+    }
+    scrollToSaveMission();
+}
+
+for (const t of TABS) {
+    $(`tab-${t}`).addEventListener('click', () => { state.tab = t; persist(); showTab(t); });
+}
+// Arrow keys move between tabs, as in other tab strips.
+document.querySelector('.side > .tabs').addEventListener('keydown', (e) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    const next = TABS[(TABS.indexOf(state.tab) + step + TABS.length) % TABS.length];
+    $(`tab-${next}`).click();
+    $(`tab-${next}`).focus();
+});
+
 // ---- start ----
 
 load();
 buildWeights();
 renderBoardSelect();
 $('technology').value = state.technology;
+showTab(state.tab);
+if (saveMission()) ui.openMissions.add(saveMission().mission);
+renderMissions();
+scrollToSaveMission();
 new ResizeObserver(() => { if (geo) drawBoard(); }).observe($('canvas-wrap'));
 Auto9Render.load(auto9Data.perks.map(p => p.id))
     .then(render)

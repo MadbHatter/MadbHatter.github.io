@@ -236,11 +236,134 @@ body.dragging * {
     width: 6em;
 }
 
-/* ---- optimizer ---- */
+/* ---- side panel tabs ---- */
 
-.side > .pane + .pane {
-    margin-top: 28px;
+.side > .tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 18px; /* room for the pane title on the border below */
 }
+
+.tab {
+    padding: 4px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--fg-muted);
+    font: inherit;
+    cursor: pointer;
+}
+
+.tab:hover {
+    color: var(--accent);
+}
+
+.tab[aria-selected="true"] {
+    border-color: var(--accent);
+    background: var(--selection);
+    color: var(--accent);
+}
+
+/* ---- missions ---- */
+
+.mission-list {
+    position: relative; /* offsetTop of the missions is measured from here */
+    max-height: calc(100vh - 260px); /* scrolls on its own, so the board stays in view */
+    min-height: 240px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.mission {
+    border-top: 1px solid var(--border);
+}
+
+.mission summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    padding: 7px 0;
+    cursor: pointer;
+    list-style: none;
+}
+
+.mission summary::-webkit-details-marker {
+    display: none;
+}
+
+.mission summary::before {
+    content: '▸';
+    width: 1ch;
+    color: var(--fg-muted);
+}
+
+.mission[open] summary::before {
+    content: '▾';
+}
+
+.mission summary:hover .title {
+    color: var(--accent);
+}
+
+.mission .num {
+    min-width: 2ch;
+    color: var(--fg-muted);
+    text-align: right;
+}
+
+.mission .title {
+    flex: 1;
+}
+
+.mission.past .title {
+    color: var(--fg-muted);
+}
+
+.mission .here {
+    color: var(--game);
+    font-size: 12px;
+}
+
+.mission .tags {
+    flex-basis: 100%;
+    padding-left: calc(3ch + 16px);
+    color: var(--fg-muted);
+    font-size: 12px;
+}
+
+.mission-body {
+    padding: 0 0 10px calc(3ch + 16px);
+    font-size: 13px;
+}
+
+.mission-body p {
+    margin: 0 0 6px;
+}
+
+.mission-items {
+    margin: 0 0 6px;
+    padding: 0;
+    list-style: none;
+}
+
+.mission-items li + li {
+    margin-top: 4px;
+}
+
+.board-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--game);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+/* ---- optimizer ---- */
 
 .weights {
     display: grid;
