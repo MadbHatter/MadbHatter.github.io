@@ -12,13 +12,17 @@
     <!-- ?v= makes browsers fetch matching copies of this app's files after an update (GitHub Pages
          lets each file be cached for 10 minutes on its own). Raise it with every change to them;
          app.js passes it on to the optimizer worker. -->
-    <link href="auto9.css?v=9" rel="stylesheet">
+    <link href="auto9.css?v=10" rel="stylesheet">
 </head>
 
 <body>
     <main class="shell wide">
         <header class="topbar">
             <span class="crumbs prompt"><a href="../">~/madbhatter</a>/robocop-auto9</span>
+            <nav class="tabs" role="tablist" aria-label="Sections">
+                <a class="tab" role="tab" id="tab-planner" href="#planner" aria-controls="planner">[1] planner</a>
+                <a class="tab" role="tab" id="tab-missions" href="#missions" aria-controls="missions">[2] missions</a>
+            </nav>
             <label class="board-pick">board
                 <select id="board" aria-label="Board"></select>
             </label>
@@ -39,97 +43,96 @@
                 0, so whether the game stops at 0 there is unknown.</p>
         </section>
 
-        <div class="layout">
-            <section class="pane inventory">
-                <h1 class="pane-title">chips</h1>
-                <p class="hint" id="inventory-hint">Pick a chip, then click a slot on the board.</p>
-                <div class="chip-grid" id="chips" role="listbox" aria-label="Chips not on this board"></div>
-                <details class="add-chip">
-                    <summary>add a chip by hand</summary>
-                    <form id="add-chip-form">
-                        <label class="field">
-                            <span class="label">shape</span>
-                            <select id="add-shape">
-                                <option value="Omni">Omni (4 ways)</option>
-                                <option value="TShape">T (3 ways)</option>
-                                <option value="LShape">L (corner)</option>
-                                <option value="PassThrough">Straight</option>
-                                <option value="DeadEnd">Dead end (1 way)</option>
-                            </select>
-                        </label>
-                        <label class="field">
-                            <span class="label">connects <span class="muted">(chips can't be turned in game)</span></span>
-                            <select id="add-orientation"></select>
-                        </label>
-                        <label class="field">
-                            <span class="label">boost <span class="muted">(% shown at Technology 0)</span></span>
-                            <input id="add-boost" type="number" min="1" max="99" value="15" required>
-                        </label>
-                        <button type="submit" class="btn small">add</button>
-                    </form>
-                </details>
-            </section>
-
-            <section class="pane board-pane">
-                <h1 class="pane-title" id="board-title">board</h1>
-                <p class="where" id="board-where"></p>
-                <div class="canvas-wrap" id="canvas-wrap">
-                    <canvas id="canvas" tabindex="0" aria-label="Board. Click a slot to place or select a chip."></canvas>
-                </div>
-                <div class="board-bar">
-                    <span id="selection" class="muted" aria-live="polite"></span>
-                    <span class="spacer"></span>
-                    <button id="remove" type="button" class="btn small" disabled>remove <kbd>Del</kbd></button>
-                    <button id="clear" type="button" class="btn small">clear board</button>
-                    <button id="revert" type="button" class="btn small" hidden>back to save</button>
-                </div>
-            </section>
-
-            <div class="side">
-                <nav class="tabs" role="tablist" aria-label="Side panel">
-                    <button class="tab" type="button" role="tab" id="tab-stats" aria-controls="panel-stats">auto-9</button>
-                    <button class="tab" type="button" role="tab" id="tab-optimize" aria-controls="panel-optimize">optimize</button>
-                    <button class="tab" type="button" role="tab" id="tab-missions" aria-controls="panel-missions">missions</button>
-                </nav>
-
-                <section class="pane stats" id="panel-stats" role="tabpanel" aria-labelledby="tab-stats">
-                    <h1 class="pane-title">auto-9</h1>
-                    <ul class="stat-list" id="stats"></ul>
-                    <label class="field tech">
-                        <span class="label">Technology skill</span>
-                        <input id="technology" type="number" min="0" max="10" step="1" value="10">
-                    </label>
-                    <h2 class="sub">perks</h2>
-                    <ul class="perk-list" id="perks"></ul>
-                    <h2 class="sub">penalties</h2>
-                    <p id="penalties" class="muted"></p>
+        <section id="planner" class="panel" role="tabpanel" aria-labelledby="tab-planner">
+            <div class="layout">
+                <section class="pane inventory">
+                    <h1 class="pane-title">chips</h1>
+                    <p class="hint" id="inventory-hint">Pick a chip, then click a slot on the board.</p>
+                    <div class="chip-grid" id="chips" role="listbox" aria-label="Chips not on this board"></div>
+                    <details class="add-chip">
+                        <summary>add a chip by hand</summary>
+                        <form id="add-chip-form">
+                            <label class="field">
+                                <span class="label">shape</span>
+                                <select id="add-shape">
+                                    <option value="Omni">Omni (4 ways)</option>
+                                    <option value="TShape">T (3 ways)</option>
+                                    <option value="LShape">L (corner)</option>
+                                    <option value="PassThrough">Straight</option>
+                                    <option value="DeadEnd">Dead end (1 way)</option>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span class="label">connects <span class="muted">(chips can't be turned in game)</span></span>
+                                <select id="add-orientation"></select>
+                            </label>
+                            <label class="field">
+                                <span class="label">boost <span class="muted">(% shown at Technology 0)</span></span>
+                                <input id="add-boost" type="number" min="1" max="99" value="15" required>
+                            </label>
+                            <button type="submit" class="btn small">add</button>
+                        </form>
+                    </details>
                 </section>
 
-                <section class="pane optimize" id="panel-optimize" role="tabpanel" aria-labelledby="tab-optimize" hidden>
-                    <h1 class="pane-title">optimize</h1>
-                    <p class="hint">How much each stat matters to you (0 = ignore). A powered penalty costs its
-                        percentage on every stat, so it's only taken when the chips behind it are worth more. Uses all
-                        your chips; a chip can sit on several boards at once.</p>
-                    <div class="weights" id="weights"></div>
-                    <label class="check"><input id="no-penalty" type="checkbox"> <span>No penalties</span></label>
-                    <h2 class="sub">perks that must be powered</h2>
-                    <div id="required-perks"></div>
-                    <div class="opt-bar">
-                        <button id="optimize" type="button" class="btn primary">optimize</button>
-                        <button id="undo-optimize" type="button" class="btn small" hidden>undo</button>
+                <section class="pane board-pane">
+                    <h1 class="pane-title" id="board-title">board</h1>
+                    <p class="where" id="board-where"></p>
+                    <div class="canvas-wrap" id="canvas-wrap">
+                        <canvas id="canvas" tabindex="0" aria-label="Board. Click a slot to place or select a chip."></canvas>
                     </div>
-                    <p id="opt-status" class="muted" aria-live="polite"></p>
+                    <div class="board-bar">
+                        <span id="selection" class="muted" aria-live="polite"></span>
+                        <span class="spacer"></span>
+                        <button id="remove" type="button" class="btn small" disabled>remove <kbd>Del</kbd></button>
+                        <button id="clear" type="button" class="btn small">clear board</button>
+                        <button id="revert" type="button" class="btn small" hidden>back to save</button>
+                    </div>
                 </section>
 
-                <section class="pane missions" id="panel-missions" role="tabpanel" aria-labelledby="tab-missions" hidden>
-                    <h1 class="pane-title">missions</h1>
-                    <p class="hint">Boards, chips and quests per mission, from the game files. Chips only come from
-                        OCP containers (1–3 chips each) and from merging. Leaving a mission's area ends its side
-                        quests; some are picked up at the police station a mission earlier.</p>
-                    <ol class="mission-list" id="missions"></ol>
-                </section>
+                <div class="side">
+                    <section class="pane stats">
+                        <h1 class="pane-title">auto-9</h1>
+                        <ul class="stat-list" id="stats"></ul>
+                        <label class="field tech">
+                            <span class="label">Technology skill</span>
+                            <input id="technology" type="number" min="0" max="10" step="1" value="10">
+                        </label>
+                        <h2 class="sub">perks</h2>
+                        <ul class="perk-list" id="perks"></ul>
+                        <h2 class="sub">penalties</h2>
+                        <p id="penalties" class="muted"></p>
+                    </section>
+
+                    <section class="pane optimize">
+                        <h1 class="pane-title">optimize</h1>
+                        <p class="hint">How much each stat matters to you (0 = ignore). A powered penalty costs its
+                            percentage on every stat, so it's only taken when the chips behind it are worth more. Uses all
+                            your chips; a chip can sit on several boards at once.</p>
+                        <div class="weights" id="weights"></div>
+                        <label class="check"><input id="no-penalty" type="checkbox"> <span>No penalties</span></label>
+                        <h2 class="sub">perks that must be powered</h2>
+                        <div id="required-perks"></div>
+                        <div class="opt-bar">
+                            <button id="optimize" type="button" class="btn primary">optimize</button>
+                            <button id="undo-optimize" type="button" class="btn small" hidden>undo</button>
+                        </div>
+                        <p id="opt-status" class="muted" aria-live="polite"></p>
+                    </section>
+                </div>
             </div>
-        </div>
+        </section>
+
+        <section id="missions" class="panel" role="tabpanel" aria-labelledby="tab-missions" hidden>
+            <div class="pane">
+                <h1 class="pane-title">missions</h1>
+                <p class="hint">Boards, chips and quests per mission, from the game files. Chips only come from OCP
+                    containers (1–3 chips each) and from merging. Leaving a mission's area ends its side quests; some
+                    are picked up at the police station a mission earlier. Chip percentages use the Technology skill
+                    set in the planner.</p>
+                <ol class="mission-list" id="mission-list"></ol>
+            </div>
+        </section>
 
         <footer class="statusbar">
             <span>drag a chip onto a slot (onto a chip to swap, off the board to remove), or pick it and click a slot</span>
@@ -140,11 +143,11 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="data.js?v=9"></script>
-    <script src="sim.js?v=9"></script>
-    <script src="save.js?v=9"></script>
-    <script src="render.js?v=9"></script>
-    <script src="app.js?v=9"></script>
+    <script src="data.js?v=10"></script>
+    <script src="sim.js?v=10"></script>
+    <script src="save.js?v=10"></script>
+    <script src="render.js?v=10"></script>
+    <script src="app.js?v=10"></script>
 </body>
 
 </html>
