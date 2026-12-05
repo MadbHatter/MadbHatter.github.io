@@ -856,6 +856,7 @@ async function importSave(file) {
     if (s.technology !== null) state.technology = s.technology;
     if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
     state.save = { name: file.name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
+    const marked = importCollected(s);
     const here = saveMission();
     if (here) ui.openMissions.add(here.mission);
     ui.picked = ui.selected = null;
@@ -867,7 +868,28 @@ async function importSave(file) {
     ui.scrollToSave = true;
     scrollToSaveMission();
     if (here) selectMapMission(here);
-    toast(`${switched ? `Switched to ${gameName(state.game)}. ` : ''}Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}.`);
+    toast(`${switched ? `Switched to ${gameName(state.game)}. ` : ''}Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}, ${marked} map items collected.`);
+}
+
+// The save's word on the map markers it knows: its records of loot, containers, safes and
+// training disks in the levels visited, and the owned boards for board pickups. Marks on
+// markers the save says nothing about stay. Returns how many of this game's markers the save
+// counts as collected.
+function importCollected(s) {
+    const owned = new Set(Object.keys(s.boards));
+    const says = new Map();
+    for (const map of Object.values(gameData().maps)) {
+        for (const f of map.floors) {
+            for (const mk of f.markers) {
+                if (mk.k === 'objective') continue;
+                if (mk.k === 'board' && mk.b) says.set(mk.i, owned.has(mk.b));
+                else if (mk.i in s.loot) says.set(mk.i, s.loot[mk.i]);
+            }
+        }
+    }
+    const got = [...says].filter(([, looted]) => looted).map(([i]) => i);
+    state.collected = [...state.collected.filter(i => !says.has(i)), ...got];
+    return got.length;
 }
 
 $('load-save').addEventListener('click', () => $('save-file').click());

@@ -1,6 +1,7 @@
 // Reads a RoboCop: Rogue City or Unfinished Business save (.sav) and pulls out what the Auto-9
-// planner needs: owned boards with their chip placements, the chip inventory and the Technology
-// skill. No DOM here, so the same file runs in the page and under `node --test`.
+// planner needs: owned boards with their chip placements, the chip inventory, the Technology
+// skill, and which map items (loot, containers, safes, training disks) are picked up or opened.
+// No DOM here, so the same file runs in the page and under `node --test`.
 //
 // File layout:
 //   zlib stream, then uint32 uncompressed size.
@@ -182,6 +183,46 @@ const Auto9Save = (() => {
 
     const enumValue = (s) => (typeof s === 'string' ? s.slice(s.lastIndexOf(':') + 1) : s);
 
+    // Map marker ids (as publish_site.py makes them): CRC-32 of the actor's sub-level package and
+    // name ("L06_SteelMill_Gameplay.BP_OCP_Chest_C_3"), in base 36.
+    const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+        for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1;
+        return n >>> 0;
+    });
+    function markerId(actorId) {
+        let crc = 0xFFFFFFFF;
+        for (let i = 0; i < actorId.length; i++) crc = CRC_TABLE[(crc ^ actorId.charCodeAt(i)) & 0xFF] ^ (crc >>> 8);
+        return ((crc ^ 0xFFFFFFFF) >>> 0).toString(36);
+    }
+
+    // Whether a saved actor of a map marker's class was picked up or opened; undefined when its
+    // record doesn't say. Picked-up boards leave no record; app.js goes by the owned boards.
+    const pickedUp = (p) => (p.Amount === undefined ? undefined : p.Amount === 0);
+    const LOOTED = {
+        B_LootItem_C: pickedUp,
+        B_LootItemQuest_C: pickedUp,
+        BP_OCP_Chest_C: (p) => p.bLooted,
+        BP_GangStashMarker_v2_C: (p) => p.bLooted,
+        BP_Safe_C: (p) => p.SafeOpened,
+        B_SkillItem_C: (p) => p['IsLooted?'],
+        BP_Robo_Loot_Container_Base_C: (p) => (Array.isArray(p.Slots) && p.Slots.length ? p.Slots.every(s => s.bIsLootTaken === true) : undefined),
+    };
+
+    // Map marker id -> looted, for the marker actors this save has records of (levels visited).
+    function loot(data, all) {
+        const out = {};
+        for (const record of all) {
+            const looted = LOOTED[record.class];
+            // An actor's record path: /Game/.../Package.Package:PersistentLevel.Actor
+            const level = record.path.indexOf(':PersistentLevel.');
+            if (!looted || level < 0 || record.path.indexOf('.', level + 17) >= 0) continue;
+            const pkg = record.path.slice(record.path.lastIndexOf('/', level) + 1, record.path.indexOf('.', record.path.lastIndexOf('/', level)));
+            const value = looted(recordProps(data, record));
+            if (typeof value === 'boolean') out[markerId(`${pkg}.${record.path.slice(level + 17)}`)] = value;
+        }
+        return out;
+    }
+
     // Reads already-decompressed save bytes.
     function read(data) {
         const all = [...records(data)];
@@ -229,6 +270,7 @@ const Auto9Save = (() => {
             technology: tech ? Math.round(tech.AttributeValue) : null,
             boards,
             chips,
+            loot: loot(data, all),
         };
     }
 
@@ -246,7 +288,7 @@ const Auto9Save = (() => {
         return read(await inflate(file));
     }
 
-    return { read, inflate, load };
+    return { read, inflate, load, markerId };
 })();
 
 if (typeof module !== 'undefined') module.exports = Auto9Save;

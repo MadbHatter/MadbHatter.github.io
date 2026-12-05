@@ -66,6 +66,8 @@ test('every mission has a map, and every map marker sits on its floor and names 
                 assert.ok(f.world.length === 3 && f.world.every(Number.isFinite) && f.world[2] > 0, `${row}: floor world rectangle`);
                 for (const mk of f.markers) {
                     assert.ok(mk.u >= 0 && mk.u <= 1 && mk.v >= 0 && mk.v <= 1, `${row}: marker off its image`);
+                    // A save marks board pickups by the boards it owns.
+                    if (mk.k === 'board') assert.ok(game.boards.some(b => b.id === mk.b), `${row}: board marker without a known board`);
                     if (mk.k !== 'objective') continue;
                     for (const [id, stages] of mk.q) {
                         const quest = game.quests[id];
