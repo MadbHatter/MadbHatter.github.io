@@ -53,6 +53,7 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // collected: ids ("i") of map markers marked as collected, per game.
 // hideCollected: leave collected markers off the maps, shared by both games.
 // liveFollow: with the live map on, switch the map to where the player is and keep them in view.
+// liveCenter: the map's "keep me centered" button, on.
 const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'save', 'required', 'collected'];
 const freshGame = (game) => ({
     boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
@@ -72,6 +73,7 @@ const state = {
     mapKinds: Auto9Map.KINDS.filter(([, , on]) => on).map(([id]) => id),
     hideCollected: false,
     liveFollow: true,
+    liveCenter: false,
 };
 // openMissions: missions expanded on the missions tab
 // scrollToSave: the missions page still has to scroll to the save's mission
@@ -113,6 +115,7 @@ function load() {
         if (Array.isArray(saved.mapKinds)) state.mapKinds = saved.mapKinds.filter(k => Auto9Map.KINDS.some(([id]) => id === k));
         state.hideCollected = saved.hideCollected === true;
         state.liveFollow = saved.liveFollow !== false;
+        state.liveCenter = saved.liveCenter === true;
     } catch { /* corrupt or blocked storage: start fresh */ }
 }
 
@@ -377,6 +380,10 @@ const mapViewer = Auto9Map.create($('map-view'), {
         state.collected = on ? [...state.collected, m.i] : state.collected.filter(i => i !== m.i);
         persist();
         renderMap();
+    },
+    onLock: (on) => {
+        state.liveCenter = on;
+        persist();
     },
 });
 
@@ -1047,6 +1054,7 @@ renderMissions();
 scrollToSaveMission();
 selectMapMission(saveMission() || gameData().missions[0]);
 $('live-follow').checked = state.liveFollow;
+mapViewer.setLocked(state.liveCenter);
 Auto9Live.restore().then(r => { if (r === 'ask') liveStatus('ask'); });
 new ResizeObserver(() => { if (geo) drawBoard(); }).observe($('canvas-wrap'));
 Auto9Render.load(auto9Data.perks.map(p => p.id))

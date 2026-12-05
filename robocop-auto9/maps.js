@@ -29,8 +29,9 @@ const Auto9Map = (() => {
 
     // view: the clipping element; it gets the image, marker layer, zoom buttons and tooltip.
     // describe(marker) -> { title, lines[] } for the tooltip; collectable(marker) and
-    // collected(marker) -> bool; onCollect(marker, collected) when a mark changes.
-    function create(view, { describe, collectable, collected, onCollect }) {
+    // collected(marker) -> bool; onCollect(marker, collected) when a mark changes; onLock(locked)
+    // when the "keep me centered" button turns on or off.
+    function create(view, { describe, collectable, collected, onCollect, onLock }) {
         const inner = document.createElement('div');
         inner.className = 'map-inner';
         const img = document.createElement('img');
@@ -60,6 +61,16 @@ const Auto9Map = (() => {
             b.addEventListener('click', act);
             zoom.append(b);
         }
+        // Keeps the live player in the middle at whatever zoom; only shown while they're on this floor.
+        const lockButton = document.createElement('button');
+        lockButton.type = 'button';
+        lockButton.className = 'btn small choice';
+        lockButton.textContent = '◎';
+        lockButton.title = 'keep me centered (drag the map to stop)';
+        lockButton.hidden = true;
+        lockButton.setAttribute('aria-pressed', 'false');
+        lockButton.addEventListener('click', () => setLocked(!locked, true));
+        zoom.append(lockButton);
         view.append(inner, zoom, tip);
 
         let floor = null; // { image, w, h, markers }
@@ -67,6 +78,8 @@ const Auto9Map = (() => {
         let pinned = false; // the tooltip was opened by a click and stays until dismissed
         let scale = 1, x = 0, y = 0, minScale = 1;
         let touched = 0; // when the user last moved or zoomed the map; following waits a while after
+        let playerAt = null; // the live player's { u, v, elsewhere } on this floor, or null
+        let locked = false;  // keep the player in the middle (at any zoom) until the map is dragged
 
         function apply() {
             inner.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
@@ -89,9 +102,14 @@ const Auto9Map = (() => {
             apply();
         }
 
-        // Zooms by `factor` keeping the point (px, py) of the view in place.
+        // Zooms by `factor` keeping the point (px, py) of the view in place; with the center lock on,
+        // the player instead.
         function zoomBy(factor, px = view.clientWidth / 2, py = view.clientHeight / 2) {
             if (!floor) return;
+            if (locked && playerAt && !playerAt.elsewhere) {
+                px = x + playerAt.u * floor.w * scale;
+                py = y + playerAt.v * floor.h * scale;
+            }
             const next = Math.min(minScale * MAX_ZOOM, Math.max(minScale, scale * factor));
             x = px - (px - x) * (next / scale);
             y = py - (py - y) * (next / scale);
@@ -213,6 +231,7 @@ const Auto9Map = (() => {
                 zoomBy(d / pinch.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
                 pinch.d = d;
             } else if (pointers.size === 1) {
+                if (locked) setLocked(false, true); // dragging means looking elsewhere
                 x += dx;
                 y += dy;
                 clamp();
@@ -255,28 +274,44 @@ const Auto9Map = (() => {
         // p: { u, v, yaw, elsewhere } on the shown floor's image, or null to hide the arrow.
         // elsewhere: the player is on another floor than the one shown.
         function setPlayer(p) {
+            playerAt = p;
             player.hidden = !p;
+            lockButton.hidden = !p || !!p.elsewhere;
             if (!p) return;
             player.style.left = `${p.u * 100}%`;
             player.style.top = `${p.v * 100}%`;
             player.style.setProperty('--yaw', `${p.yaw}deg`);
             player.classList.toggle('elsewhere', !!p.elsewhere);
+            if (locked && !p.elsewhere) centerOn(p.u, p.v);
         }
 
-        // Brings image point u, v back to the middle when it nears the edge of the view, unless the
-        // user moved or zoomed the map in the last few seconds.
-        function follow(u, v) {
-            if (!floor || Date.now() - touched < 4000) return;
-            const px = x + u * floor.w * scale, py = y + v * floor.h * scale;
-            const mx = view.clientWidth * 0.2, my = view.clientHeight * 0.2;
-            if (px >= mx && px <= view.clientWidth - mx && py >= my && py <= view.clientHeight - my) return;
+        function centerOn(u, v) {
+            if (!floor) return;
             x = view.clientWidth / 2 - u * floor.w * scale;
             y = view.clientHeight / 2 - v * floor.h * scale;
             clamp();
             apply();
         }
 
-        return { show, fit, setPlayer, follow };
+        // Brings image point u, v back to the middle when it nears the edge of the view, unless the
+        // user moved or zoomed the map in the last few seconds. The center lock does it always.
+        function follow(u, v) {
+            if (!floor || locked || Date.now() - touched < 4000) return;
+            const px = x + u * floor.w * scale, py = y + v * floor.h * scale;
+            const mx = view.clientWidth * 0.2, my = view.clientHeight * 0.2;
+            if (px >= mx && px <= view.clientWidth - mx && py >= my && py <= view.clientHeight - my) return;
+            centerOn(u, v);
+        }
+
+        // byUser: the button or a drag changed it, so the app hears about it.
+        function setLocked(on, byUser = false) {
+            locked = on;
+            lockButton.setAttribute('aria-pressed', String(on));
+            if (on && playerAt && !playerAt.elsewhere) centerOn(playerAt.u, playerAt.v);
+            if (byUser && onLock) onLock(on);
+        }
+
+        return { show, fit, setPlayer, follow, setLocked };
     }
 
     // Where world point x, y lies on floor f's image, as fractions (u right, v down).
