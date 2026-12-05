@@ -1,25 +1,30 @@
-// Reads a RoboCop: Rogue City save (.sav) and pulls out what the Auto-9 planner needs:
-// owned boards with their chip placements, the chip inventory and the Technology skill.
-// No DOM here, so the same file runs in the page and under `node --test`.
+// Reads a RoboCop: Rogue City or Unfinished Business save (.sav) and pulls out what the Auto-9
+// planner needs: owned boards with their chip placements, the chip inventory and the Technology
+// skill. No DOM here, so the same file runs in the page and under `node --test`.
 //
 // File layout:
 //   zlib stream, then uint32 uncompressed size.
-//   Inside: int32, FString game version, int32, then object records until the end:
-//     FString object path, FString class, int32 size, <size bytes body>, int32 0
-//   Body: int32, int32, FString class, FString package, int32 size, int32 0,
+//   Inside: int32 format (9 = Rogue City, 10 = Unfinished Business), FString game version,
+//   int32, then object records until the end:
+//     FString object path, FString class, int32 size, <body>, int32 0
+//   Body (size bytes, plus 4 uncounted ones in format 10): int32, int32, [format 10: int32],
+//         FString class, FString package, int32 size, int32 0,
 //         Unreal tagged properties ending with "None".
 // Every level you visited keeps a stale copy of the player records. The live ones are the
-// children of the single BP_MyGameState_C record, which belongs to the level you saved in.
+// children of the single game state record (BP_MyGameState_C, or BP_MyGameState_DLC_C in
+// Unfinished Business), which belongs to the level you saved in.
 
 const Auto9Save = (() => {
     const latin1 = new TextDecoder('latin1');
     const utf16 = new TextDecoder('utf-16le');
 
     class Reader {
-        constructor(bytes, offset = 0) {
+        // completeTypes: format 10 saves write property tags the UE 5.4 way (see readTag).
+        constructor(bytes, offset = 0, completeTypes = false) {
             this.bytes = bytes;
             this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
             this.pos = offset;
+            this.completeTypes = completeTypes;
         }
         need(n) {
             if (n < 0 || this.pos + n > this.bytes.length) throw new Error(`save is truncated or not a RoboCop save (at byte ${this.pos})`);
@@ -38,9 +43,32 @@ const Auto9Save = (() => {
         }
     }
 
+    // Format 9: name, type name, size, array index, type-specific extras, has-guid byte.
+    // Format 10 (UE 5.4): name, type as a tree of names (each with its parameter count, e.g.
+    // ArrayProperty(StructProperty(Vector(/Script/CoreUObject)))), size, a flags byte. A bool's
+    // value is a flag bit; array index, guid and extensions only follow when flagged.
     function readTag(r) {
         const name = r.str();
         if (name === 'None' || name === '') return null;
+        if (r.completeTypes) {
+            const type = readTypeName(r);
+            const tag = { name, type: type.name, size: r.i32() };
+            const flags = r.u8();
+            const param = (i) => (type.params[i] ? type.params[i].name : 'None');
+            switch (tag.type) {
+                case 'StructProperty': tag.struct = param(0); break;
+                case 'BoolProperty': tag.bool = (flags & 0x10) !== 0; break;
+                case 'ByteProperty':
+                case 'EnumProperty': tag.enum = param(0); break;
+                case 'ArrayProperty':
+                case 'SetProperty': tag.inner = param(0); break;
+                case 'MapProperty': tag.key = param(0); tag.value = param(1); break;
+            }
+            if (flags & 0x01) r.i32(); // array index
+            if (flags & 0x02) r.pos += 16; // property guid
+            if (flags & 0x04) throw new Error('unsupported property extensions');
+            return tag;
+        }
         const tag = { name, type: r.str(), size: r.i32() };
         r.i32(); // array index
         switch (tag.type) {
@@ -54,6 +82,12 @@ const Auto9Save = (() => {
         }
         if (r.u8()) r.pos += 16; // property guid
         return tag;
+    }
+
+    function readTypeName(r) {
+        const name = r.str();
+        const count = r.i32();
+        return { name, params: Array.from({ length: count }, () => readTypeName(r)) };
     }
 
     // Reads tagged properties into a plain object. Values this reader doesn't understand
@@ -92,7 +126,8 @@ const Auto9Save = (() => {
             case 'SetProperty': {
                 if (tag.type === 'SetProperty') r.i32(); // elements to remove
                 const count = r.i32();
-                if (tag.inner === 'StructProperty') readTag(r); // one tag describes every element
+                // Format 9: one tag describes every element. UE 5.4 has it in the type already.
+                if (tag.inner === 'StructProperty' && !r.completeTypes) readTag(r);
                 return Array.from({ length: count }, () => readScalar(r, tag.inner));
             }
             case 'MapProperty': {
@@ -111,12 +146,19 @@ const Auto9Save = (() => {
         if (!cls) return null;
         const pkg = r.str();
         r.i32(); r.i32(); // property size, 0
-        return { class: cls, package: pkg, props: readProps(r) };
+        return { class: cls, package: pkg, props: readObjectProps(r) };
+    }
+
+    // An object's properties. UE 5.4 (format 10) starts them with a serialization control byte.
+    function readObjectProps(r) {
+        if (r.completeTypes) r.u8();
+        return readProps(r);
     }
 
     function* records(data) {
         const r = new Reader(data);
-        r.i32();
+        const format = r.i32();
+        const extra = format >= 10 ? 4 : 0; // the body field format 10 added; its size leaves it out
         const version = r.str();
         r.i32();
         yield { version };
@@ -124,16 +166,18 @@ const Auto9Save = (() => {
             const path = r.str();
             const cls = r.str();
             const size = r.i32();
-            yield { path, class: cls, body: r.pos, size };
-            r.need(size + 4);
-            r.pos += size + 4;
+            yield { path, class: cls, body: r.pos, size, extra };
+            r.need(size + extra + 4);
+            r.pos += size + extra + 4;
         }
     }
 
     function recordProps(data, record) {
-        const r = new Reader(data, record.body);
-        r.i32(); r.i32(); r.str(); r.str(); r.i32(); r.i32();
-        return readProps(r);
+        const r = new Reader(data, record.body, record.extra > 0);
+        r.i32(); r.i32();
+        if (record.extra) r.i32();
+        r.str(); r.str(); r.i32(); r.i32();
+        return readObjectProps(r);
     }
 
     const enumValue = (s) => (typeof s === 'string' ? s.slice(s.lastIndexOf(':') + 1) : s);
@@ -143,7 +187,7 @@ const Auto9Save = (() => {
         const all = [...records(data)];
         const version = all.shift().version;
         const gameState = all.find(x => x.class.startsWith('BP_MyGameState'));
-        if (!gameState) throw new Error('no game state in this save (is it a RoboCop: Rogue City save?)');
+        if (!gameState) throw new Error('no game state in this save (is it a RoboCop save?)');
         const child = (cls) => all.find(x => x.class === cls && x.path.startsWith(`${gameState.path}.`));
         const progression = child('PlayerProgressionManager');
         const backpack = child('Backpack');
@@ -171,9 +215,16 @@ const Auto9Save = (() => {
         }
 
         const tech = (ppm.AttributeCache || []).find(a => a.AttributeName === 'TechnologyLevel');
+        // SavedLevelName is the level loading the save resumes in. The game state's record path is
+        // where it was written: for an end-of-mission autosave the mission just finished, and in
+        // Unfinished Business always MAP_StartingMap.
+        const { SavedLevelName: savedLevel } = recordProps(data, gameState);
         return {
             version,
-            level: gameState.path.slice(gameState.path.lastIndexOf('/') + 1, gameState.path.indexOf('.')),
+            game: gameState.class.includes('_DLC') ? 'unfinishedBusiness' : 'rogueCity',
+            level: typeof savedLevel === 'string' && savedLevel && savedLevel !== 'None'
+                ? savedLevel
+                : gameState.path.slice(gameState.path.lastIndexOf('/') + 1, gameState.path.indexOf('.')),
             activeBoard: ppm.ActiveWeaponBoard && ppm.ActiveWeaponBoard !== 'None' ? ppm.ActiveWeaponBoard : null,
             technology: tech ? Math.round(tech.AttributeValue) : null,
             boards,
