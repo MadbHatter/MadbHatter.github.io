@@ -403,6 +403,12 @@ body.dragging * {
     margin-top: 6px;
 }
 
+/* A button waiting for its confirming second click. */
+.map-tip .btn.armed {
+    border-color: var(--warn);
+    color: var(--warn);
+}
+
 /* A marker: a dot of its kind's color; quest targets are diamonds, boards squares. */
 .mk {
     --c: var(--fg-muted);

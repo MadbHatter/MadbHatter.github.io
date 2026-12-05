@@ -515,7 +515,7 @@ function liveActions(m) {
     const live = ui.live;
     if (!Auto9Live.canSend || !live || live.game !== state.game || live.level !== ui.map.row) return [];
     if (!COLLECT_KINDS.has(m.k) || collectedSet().has(m.i)) return [];
-    return [{ label: 'collect in game', run: () => collectInGame(m) }];
+    return [{ label: 'collect in game', confirm: 'are you sure? collect', run: () => collectInGame(m) }];
 }
 
 async function collectInGame(m) {
@@ -525,7 +525,6 @@ async function collectInGame(m) {
             toast('The browser didn\'t allow writing to the Auto9Live folder.', true);
             return;
         }
-        if (!confirm(`Collect "${what}" in the running game?\n\nThe game picks it up as if you had interacted with it, and your next save keeps it.`)) return;
         ui.command = { id: await Auto9Live.send({ action: 'collect', target: m.i }), what };
         toast(`Asked the game to collect ${what}…`);
     } catch (err) {
