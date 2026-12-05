@@ -396,7 +396,10 @@ body.dragging * {
     pointer-events: auto;
 }
 
-.map-tip .btn {
+.map-tip .tip-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
     margin-top: 6px;
 }
 

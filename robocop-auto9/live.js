@@ -7,6 +7,8 @@
 //   a picked file's current contents on every read (only its size and date stay as picked), even
 //   after the mod replaces it. The pick lasts until the page is closed.
 // The game counts as running while the file's write counter (seq) keeps changing.
+// In folder mode the page can also write command.json, which the mod runs in the game once
+// (e.g. collecting an item) and answers in live.json.
 
 const Auto9Live = (() => {
     const folderAccess = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
@@ -33,6 +35,7 @@ const Auto9Live = (() => {
     }
 
     let read = null, label = '', timer = null;
+    let folder = null; // folder mode's handle, for writing commands to the mod
     let lastSeq, lastChange = 0;
     let onData = () => {}, onStatus = () => {};
 
@@ -59,9 +62,10 @@ const Auto9Live = (() => {
         onStatus(Date.now() - lastChange < FRESH_MS ? 'live' : 'waiting', label);
     }
 
-    function start(reader, name) {
+    function start(reader, name, handle = null) {
         stop();
         read = reader;
+        folder = handle;
         label = name;
         lastSeq = undefined;
         lastChange = 0;
@@ -88,7 +92,7 @@ const Auto9Live = (() => {
             const handle = await stored().catch(() => null);
             if (!handle) return 'none';
             if (await handle.queryPermission({ mode: 'read' }) !== 'granted') return 'ask';
-            start(folderReader(handle), handle.name);
+            start(folderReader(handle), handle.name, handle);
             return 'started';
         },
         // Folder mode, from a click: asks again for the stored folder, else lets the user pick one.
@@ -100,7 +104,7 @@ const Auto9Live = (() => {
                 handle = await window.showDirectoryPicker({ id: 'auto9-live', mode: 'read' });
                 await stored(handle).catch(() => {});
             }
-            start(folderReader(handle), handle.name);
+            start(folderReader(handle), handle.name, handle);
         },
         // File mode: live.json as picked with a file input.
         connectFile(file) {
@@ -109,6 +113,22 @@ const Auto9Live = (() => {
         disconnect() {
             stop();
             onStatus('off');
+        },
+        // Commands to the mod (folder mode only: Firefox can't write to a picked file).
+        get canSend() { return timer !== null && folder !== null; },
+        // From a click: lets the page write to the folder (the browser asks once).
+        async allowWrite() {
+            if (await folder.queryPermission({ mode: 'readwrite' }) === 'granted') return true;
+            return await folder.requestPermission({ mode: 'readwrite' }) === 'granted';
+        },
+        // Writes command.json for the mod, which runs it once and answers in live.json's
+        // "command" with the same id. Returns that id.
+        async send(command) {
+            const id = Date.now();
+            const writable = await (await folder.getFileHandle('command.json', { create: true })).createWritable();
+            await writable.write(JSON.stringify({ id, ...command }));
+            await writable.close();
+            return id;
         },
         get running() { return timer !== null; },
     };

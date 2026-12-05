@@ -79,7 +79,8 @@ const state = {
 // scrollToSave: the missions page still has to scroll to the save's mission
 // map: the mission, area (level row) and floor index the missions page's map shows
 // live: the last live.json from the Auto9Live mod (see live.js), or null
-const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true, map: { mission: null, row: null, floor: 0 }, live: null };
+// command: the command sent to the mod that still waits for its answer ({ id, what }), or null
+const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true, map: { mission: null, row: null, floor: 0 }, live: null, command: null };
 
 // One game's fields from storage, checked against that game's boards.
 function readGame(saved, game) {
@@ -385,6 +386,7 @@ const mapViewer = Auto9Map.create($('map-view'), {
         state.liveCenter = on;
         persist();
     },
+    actions: (m) => liveActions(m),
 });
 
 // The levels of a mission that have a map: its own level first, then its interiors.
@@ -476,6 +478,11 @@ function onLive(data) {
     // Menus and loading levels have no map; only a mapped level of the other game switches.
     if (follow && data.game !== state.game && auto9Data.games[data.game]?.maps[data.level]) switchGame(data.game);
     ui.live = data;
+    if (ui.command && data.command?.id === ui.command.id) {
+        const { ok, message } = data.command;
+        toast(ok ? `${ui.command.what}: ${message}.` : `Couldn't collect ${ui.command.what}: ${message}.`, !ok);
+        ui.command = null;
+    }
     if (data.game !== state.game) return;
     // The running game is the truth for the items of its loaded levels and the owned boards, so
     // reloading an older save also clears marks.
@@ -496,6 +503,34 @@ function onLive(data) {
     }
     if (changed) renderMap();
     else showPlayer();
+}
+
+// Map items the mod may collect in the game: loot and containers. Quest items, boards and safes
+// stay out, so a quest never misses a pickup it waits for.
+const COLLECT_KINDS = new Set(['evidence', 'weapon', 'battery', 'ammo', 'other', 'chips', 'stash', 'skill']);
+
+// "collect in game" for uncollected items of the level the player is in, while the page may
+// write commands to the mod (Chrome, Edge).
+function liveActions(m) {
+    const live = ui.live;
+    if (!Auto9Live.canSend || !live || live.game !== state.game || live.level !== ui.map.row) return [];
+    if (!COLLECT_KINDS.has(m.k) || collectedSet().has(m.i)) return [];
+    return [{ label: 'collect in game', run: () => collectInGame(m) }];
+}
+
+async function collectInGame(m) {
+    const what = m.t || KIND_NAMES[m.k];
+    try {
+        if (!await Auto9Live.allowWrite()) {
+            toast('The browser didn\'t allow writing to the Auto9Live folder.', true);
+            return;
+        }
+        if (!confirm(`Collect "${what}" in the running game?\n\nThe game picks it up as if you had interacted with it, and your next save keeps it.`)) return;
+        ui.command = { id: await Auto9Live.send({ action: 'collect', target: m.i }), what };
+        toast(`Asked the game to collect ${what}…`);
+    } catch (err) {
+        toast(`Couldn't send the command: ${err.message}`, true);
+    }
 }
 
 // The live player's arrow, when they are in the level the map shows; faded on another floor.
