@@ -43,6 +43,10 @@ const int = (name, v) => tag(name, T('IntProperty'), i32(v));
 const float = (name, v) => tag(name, T('FloatProperty'), f32(v));
 const name = (n, v) => tag(n, T('NameProperty'), str(v));
 const strProp = (n, v) => tag(n, T('StrProperty'), str(v));
+// A bool's value is in its tag: a byte before the guid flag in format 9, flag bit 0x10 in format 10.
+const bool = (n, v) => (format >= 10
+    ? cat(str(n), typeTree(T('BoolProperty')), i32(0), Buffer.from([v ? 0x10 : 0]))
+    : cat(str(n), str('BoolProperty'), i32(0), i32(0), Buffer.from([v ? 1 : 0, 0])));
 const enumProp = (n, enumName, v) => tag(n, T('EnumProperty', T(enumName)), str(v));
 const struct = (n, structName, body) => tag(n, T('StructProperty', T(structName)), body);
 const structArray = (n, structName, elements) => {
@@ -82,6 +86,7 @@ function progression(active, technology, boards) {
     );
 }
 
+const steelMill = '/Game/Maps/L06_SteelMill/L06_SteelMill_Gameplay.L06_SteelMill_Gameplay:PersistentLevel';
 const stale = '/Game/Maps/L18_Hospital_ALL.L18_Hospital_ALL:PersistentLevel.BP_MyGameState_C_0';
 
 // Rogue City writes the game state into the level it saved in; Unfinished Business always into
@@ -108,6 +113,11 @@ function saveFile(saveFormat) {
             props(strProp('UniqueItemId', 'ChipItem_24'), inlineObject('Item', 'ChipItem', props(int('Boost', 18)))), // Omni is the enum default
             props(strProp('UniqueItemId', ''), nullObject('Item')),
         ]))),
+        record(`${steelMill}.BP_OCP_Chest_C_3`, 'BP_OCP_Chest_C', props(bool('bLooted', true))),
+        record(`${steelMill}.B_LootItem_C_7`, 'B_LootItem_C', props(int('Amount', 0))), // picked up
+        record(`${steelMill}.B_LootItem_C_8`, 'B_LootItem_C', props(int('Amount', 1))), // still there
+        record(`${steelMill}.B_LootItem_C_8.Part`, 'B_LootItem_C', props(int('Amount', 0))), // not an actor
+        record(`${steelMill}.B_SkillItem_C_0`, 'B_SkillItem_C', props()), // says nothing
     );
     return new Uint8Array(cat(zlib.deflateSync(data), (() => { const b = Buffer.alloc(4); b.writeUInt32LE(data.length); return b; })()));
 }
@@ -128,8 +138,19 @@ for (const [saveFormat, game, level] of [[9, 'rogueCity', 'L19_PoliceStation_ALL
             { id: 'B_OCP_Chip_C_84', shape: 'LShape', rotation: 3, boost: 23, tier: 1 },
             { id: 'ChipItem_24', shape: 'Omni', rotation: 0, boost: 18, tier: 0 },
         ]);
+        const id = (actor) => Auto9Save.markerId(`L06_SteelMill_Gameplay.${actor}`);
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(s.loot)), {
+            [id('BP_OCP_Chest_C_3')]: true,
+            [id('B_LootItem_C_7')]: true,
+            [id('B_LootItem_C_8')]: false,
+        });
     });
 }
+
+test('marker ids hash like the published map data (CRC-32 in base 36)', () => {
+    assert.strictEqual(Auto9Save.markerId('123456789'), (0xCBF43926).toString(36)); // the CRC-32 check value
+    assert.strictEqual(Auto9Save.markerId('L06_SteelMill_Gameplay.B_WeaponUpgradeBoardItem_C_1'), 'w4mmzs'); // in data.js
+});
 
 test('rejects files that are not saves', async () => {
     await assert.rejects(Auto9Save.load(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])), /not a RoboCop/);

@@ -52,6 +52,7 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // mapKinds: marker kinds shown on mission maps, shared by both games.
 // collected: ids ("i") of map markers marked as collected, per game.
 // hideCollected: leave collected markers off the maps, shared by both games.
+// liveFollow: with the live map on, switch the map to where the player is and keep them in view.
 const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'save', 'required', 'collected'];
 const freshGame = (game) => ({
     boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
@@ -70,11 +71,13 @@ const state = {
     optimize: { weights: Object.fromEntries(Auto9Sim.STATS.map(s => [s, 1])), noPenalty: false },
     mapKinds: Auto9Map.KINDS.filter(([, , on]) => on).map(([id]) => id),
     hideCollected: false,
+    liveFollow: true,
 };
 // openMissions: missions expanded on the missions tab
 // scrollToSave: the missions page still has to scroll to the save's mission
 // map: the mission, area (level row) and floor index the missions page's map shows
-const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true, map: { mission: null, row: null, floor: 0 } };
+// live: the last live.json from the Auto9Live mod (see live.js), or null
+const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true, map: { mission: null, row: null, floor: 0 }, live: null };
 
 // One game's fields from storage, checked against that game's boards.
 function readGame(saved, game) {
@@ -109,6 +112,7 @@ function load() {
         }
         if (Array.isArray(saved.mapKinds)) state.mapKinds = saved.mapKinds.filter(k => Auto9Map.KINDS.some(([id]) => id === k));
         state.hideCollected = saved.hideCollected === true;
+        state.liveFollow = saved.liveFollow !== false;
     } catch { /* corrupt or blocked storage: start fresh */ }
 }
 
@@ -447,7 +451,105 @@ function renderMap(keepView = false) {
         ...legend,
         el('label', { className: 'check hide-collected' }, hide, el('span', { textContent: `hide collected (${marked} here)` })));
     mapViewer.show(floor, kinds, keepView, state.hideCollected);
+    showPlayer();
 }
+
+// ---- live map (the Auto9Live mod, see live.js) ----
+
+// Ids of the collectable markers on a game's maps, so taken items of other levels are left out.
+const collectableIds = {};
+function gameCollectableIds() {
+    collectableIds[state.game] ??= new Set(Object.values(gameData().maps)
+        .flatMap(m => m.floors.flatMap(f => f.markers.filter(mk => mk.k !== 'objective').map(mk => mk.i))));
+    return collectableIds[state.game];
+}
+
+function onLive(data) {
+    const follow = state.liveFollow;
+    // Menus and loading levels have no map; only a mapped level of the other game switches.
+    if (follow && data.game !== state.game && auto9Data.games[data.game]?.maps[data.level]) switchGame(data.game);
+    ui.live = data;
+    if (data.game !== state.game) return;
+    // Items the game has as picked up or opened become collected (the save import can undo).
+    const known = gameCollectableIds(), have = collectedSet();
+    const taken = [...new Set(data.taken.map(Auto9Save.markerId))].filter(i => known.has(i) && !have.has(i));
+    if (taken.length) {
+        state.collected = [...state.collected, ...taken];
+        persist();
+    }
+    const map = gameData().maps[data.level];
+    if (follow && map && data.player) {
+        const floor = Auto9Map.floorAt(map, data.player.x, data.player.y, data.player.z);
+        if (ui.map.row !== data.level || ui.map.floor !== floor) {
+            const keep = ui.map.row === data.level; // same level: keep the zoom on another floor
+            ui.map = { mission: gameData().missions.find(m => m.levels.includes(data.level)) || null, row: data.level, floor };
+            renderMap(keep);
+            return;
+        }
+    }
+    if (taken.length) renderMap();
+    else showPlayer();
+}
+
+// The live player's arrow, when they are in the level the map shows; faded on another floor.
+function showPlayer() {
+    const live = ui.live, map = ui.map.row && gameData().maps[ui.map.row];
+    if (!live?.player || !map || live.game !== state.game || live.level !== ui.map.row) {
+        mapViewer.setPlayer(null);
+        return;
+    }
+    const p = live.player;
+    const { u, v } = Auto9Map.toFloor(map.floors[ui.map.floor], p.x, p.y);
+    const elsewhere = Auto9Map.floorAt(map, p.x, p.y, p.z) !== ui.map.floor;
+    mapViewer.setPlayer({ u, v, yaw: p.yaw, elsewhere });
+    if (state.liveFollow && !elsewhere) mapViewer.follow(u, v);
+}
+
+function liveStatus(status, detail) {
+    const level = ui.live && (gameData().maps[ui.live.level]?.name || 'no map here');
+    $('live-status').textContent = {
+        off: 'off',
+        ask: 'click live map to continue',
+        waiting: `waiting for the game (${detail})`,
+        live: `live${level ? ` · ${level}` : ''}`,
+        error: `stopped: ${detail}`,
+    }[status];
+    $('live-status').dataset.status = status;
+    const on = status === 'live' || status === 'waiting';
+    $('live-button').textContent = on ? 'stop live' : 'live map';
+    $('live-folder').hidden = !on;
+    if (status !== 'live') {
+        ui.live = null;
+        mapViewer.setPlayer(null);
+    }
+}
+
+// Folder mode (Chrome, Edge) opens the Auto9Live folder; file mode (Firefox) picks live.json.
+async function startLive(pickNew) {
+    if (Auto9Live.mode === 'file') {
+        $('live-file').click();
+        return;
+    }
+    try {
+        await Auto9Live.connect(pickNew);
+    } catch (err) {
+        if (err.name !== 'AbortError') toast(`Couldn't open the folder: ${err.message}`, true);
+    }
+}
+
+Auto9Live.init(onLive, liveStatus);
+$('live-button').addEventListener('click', () => (Auto9Live.running ? Auto9Live.disconnect() : startLive(false)));
+$('live-folder').addEventListener('click', () => startLive(true));
+$('live-folder').textContent = Auto9Live.mode === 'file' ? 'pick the file again' : 'pick another folder';
+$('live-file').addEventListener('change', (e) => {
+    if (e.target.files[0]) Auto9Live.connectFile(e.target.files[0]);
+    e.target.value = '';
+});
+$('live-follow').addEventListener('change', () => {
+    state.liveFollow = $('live-follow').checked;
+    persist();
+    if (state.liveFollow && ui.live) onLive(ui.live);
+});
 
 function render() {
     $('board-title').textContent = boardLabel(board()).toLowerCase();
@@ -856,6 +958,7 @@ async function importSave(file) {
     if (s.technology !== null) state.technology = s.technology;
     if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
     state.save = { name: file.name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
+    const marked = importCollected(s);
     const here = saveMission();
     if (here) ui.openMissions.add(here.mission);
     ui.picked = ui.selected = null;
@@ -867,7 +970,28 @@ async function importSave(file) {
     ui.scrollToSave = true;
     scrollToSaveMission();
     if (here) selectMapMission(here);
-    toast(`${switched ? `Switched to ${gameName(state.game)}. ` : ''}Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}.`);
+    toast(`${switched ? `Switched to ${gameName(state.game)}. ` : ''}Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}, ${marked} map items collected.`);
+}
+
+// The save's word on the map markers it knows: its records of loot, containers, safes and
+// training disks in the levels visited, and the owned boards for board pickups. Marks on
+// markers the save says nothing about stay. Returns how many of this game's markers the save
+// counts as collected.
+function importCollected(s) {
+    const owned = new Set(Object.keys(s.boards));
+    const says = new Map();
+    for (const map of Object.values(gameData().maps)) {
+        for (const f of map.floors) {
+            for (const mk of f.markers) {
+                if (mk.k === 'objective') continue;
+                if (mk.k === 'board' && mk.b) says.set(mk.i, owned.has(mk.b));
+                else if (mk.i in s.loot) says.set(mk.i, s.loot[mk.i]);
+            }
+        }
+    }
+    const got = [...says].filter(([, looted]) => looted).map(([i]) => i);
+    state.collected = [...state.collected.filter(i => !says.has(i)), ...got];
+    return got.length;
 }
 
 $('load-save').addEventListener('click', () => $('save-file').click());
@@ -922,6 +1046,8 @@ if (saveMission()) ui.openMissions.add(saveMission().mission);
 renderMissions();
 scrollToSaveMission();
 selectMapMission(saveMission() || gameData().missions[0]);
+$('live-follow').checked = state.liveFollow;
+Auto9Live.restore().then(r => { if (r === 'ask') liveStatus('ask'); });
 new ResizeObserver(() => { if (geo) drawBoard(); }).observe($('canvas-wrap'));
 Auto9Render.load(auto9Data.perks.map(p => p.id))
     .then(render)

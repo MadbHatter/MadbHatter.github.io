@@ -1,0 +1,112 @@
+// Live map feed: reads live.json, which the Auto9Live UE4SS mod writes about four times a second
+// while the game runs (see the mod for the format). Two ways in, both reading the file again on
+// every poll; nothing leaves the computer:
+// - folder (Chrome, Edge): the File System Access API on the Auto9Live folder. The handle is kept
+//   in IndexedDB, so a later visit needs at most one click to allow access again.
+// - file (Firefox, and any browser without it): live.json picked with a file input. Firefox reads
+//   a picked file's current contents on every read (only its size and date stay as picked), even
+//   after the mod replaces it. The pick lasts until the page is closed.
+// The game counts as running while the file's write counter (seq) keeps changing.
+
+const Auto9Live = (() => {
+    const folderAccess = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+    const FRESH_MS = 3000; // no new write for this long: the game isn't running (or is stuck)
+
+    // The one stored folder handle, in IndexedDB (handles can't go into localStorage).
+    function stored(write) {
+        return new Promise((resolve, reject) => {
+            const open = indexedDB.open('auto9-live', 1);
+            open.onupgradeneeded = () => open.result.createObjectStore('handles');
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+                try {
+                    const tx = open.result.transaction('handles', write === undefined ? 'readonly' : 'readwrite');
+                    const store = tx.objectStore('handles');
+                    const req = write === undefined ? store.get('folder') : store.put(write, 'folder');
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                } catch (err) {
+                    reject(err); // e.g. a handle the browser can't store
+                }
+            };
+        });
+    }
+
+    let read = null, label = '', timer = null;
+    let lastSeq, lastChange = 0;
+    let onData = () => {}, onStatus = () => {};
+
+    async function poll() {
+        try {
+            const data = JSON.parse(await read());
+            // The first read only learns the counter: a file left from an earlier session isn't live.
+            if (lastSeq !== undefined && data.seq !== lastSeq) {
+                lastChange = Date.now();
+                onData(data);
+            }
+            lastSeq = data.seq;
+        } catch (err) {
+            // Missing (game not started yet, or mid-replace) or half written: try again next time.
+            if (!['NotFoundError', 'NotReadableError'].includes(err.name) && !(err instanceof SyntaxError)) {
+                stop();
+                onStatus('error', err.message);
+                return;
+            }
+        }
+        onStatus(Date.now() - lastChange < FRESH_MS ? 'live' : 'waiting', label);
+    }
+
+    function start(reader, name) {
+        stop();
+        read = reader;
+        label = name;
+        lastSeq = undefined;
+        lastChange = 0;
+        timer = setInterval(poll, 500);
+        poll();
+    }
+
+    function stop() {
+        clearInterval(timer);
+        timer = null;
+    }
+
+    const folderReader = (handle) => async () => (await (await handle.getFileHandle('live.json')).getFile()).text();
+
+    return {
+        // 'folder' or 'file': how this browser connects (see above).
+        mode: folderAccess ? 'folder' : 'file',
+        // Callbacks: data(live.json contents) on every new write; status('live' | 'waiting' | 'error' | 'off', detail).
+        init(data, status) { onData = data; onStatus = status; },
+        // Starts without asking if a folder was picked before and the browser still allows it.
+        // Returns 'started', 'ask' (a folder is stored but needs a click to allow it) or 'none'.
+        async restore() {
+            if (!folderAccess) return 'none';
+            const handle = await stored().catch(() => null);
+            if (!handle) return 'none';
+            if (await handle.queryPermission({ mode: 'read' }) !== 'granted') return 'ask';
+            start(folderReader(handle), handle.name);
+            return 'started';
+        },
+        // Folder mode, from a click: asks again for the stored folder, else lets the user pick one.
+        // Remembering the folder is best effort (some private windows refuse IndexedDB).
+        async connect(pickNew = false) {
+            let handle = pickNew ? null : await stored().catch(() => null);
+            if (handle && await handle.requestPermission({ mode: 'read' }) !== 'granted') handle = null;
+            if (!handle) {
+                handle = await window.showDirectoryPicker({ id: 'auto9-live', mode: 'read' });
+                await stored(handle).catch(() => {});
+            }
+            start(folderReader(handle), handle.name);
+        },
+        // File mode: live.json as picked with a file input.
+        connectFile(file) {
+            start(() => file.text(), file.name);
+        },
+        disconnect() {
+            stop();
+            onStatus('off');
+        },
+        get running() { return timer !== null; },
+    };
+})();

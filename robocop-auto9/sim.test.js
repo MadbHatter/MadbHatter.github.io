@@ -7,9 +7,9 @@ const vm = require('node:vm');
 
 const ctx = {};
 vm.createContext(ctx);
-const src = ['data.js', 'sim.js'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
-vm.runInContext(src + '\nthis.auto9Data = auto9Data; this.Auto9Sim = Auto9Sim;', ctx);
-const { auto9Data, Auto9Sim: Sim } = ctx;
+const src = ['data.js', 'sim.js', 'maps.js'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
+vm.runInContext(src + '\nthis.auto9Data = auto9Data; this.Auto9Sim = Auto9Sim; this.Auto9Map = Auto9Map;', ctx);
+const { auto9Data, Auto9Sim: Sim, Auto9Map } = ctx;
 const games = Object.values(auto9Data.games);
 const board = (id) => auto9Data.games.rogueCity.boards.find(b => b.id === id);
 
@@ -66,6 +66,8 @@ test('every mission has a map, and every map marker sits on its floor and names 
                 assert.ok(f.world.length === 3 && f.world.every(Number.isFinite) && f.world[2] > 0, `${row}: floor world rectangle`);
                 for (const mk of f.markers) {
                     assert.ok(mk.u >= 0 && mk.u <= 1 && mk.v >= 0 && mk.v <= 1, `${row}: marker off its image`);
+                    // A save marks board pickups by the boards it owns.
+                    if (mk.k === 'board') assert.ok(game.boards.some(b => b.id === mk.b), `${row}: board marker without a known board`);
                     if (mk.k !== 'objective') continue;
                     for (const [id, stages] of mk.q) {
                         const quest = game.quests[id];
@@ -79,6 +81,26 @@ test('every mission has a map, and every map marker sits on its floor and names 
     // Who Killed Simon Page? points at Simon's office for finding Agatha (step 14).
     const office = auto9Data.games.rogueCity.maps.L19_INT_SimonOffice_ALL.floors.flatMap(f => f.markers);
     assert.ok(office.some(mk => mk.k === 'objective' && mk.q.some(([id, s]) => id === 'OB_L19_SQ_CSI2' && s.includes(14))));
+});
+
+test('the live player lands on the floor the game shows there', () => {
+    // UB Dumpster: floor 03's box reaches z 991, floor 04's starts at 830; in the overlap the
+    // player stands on floor 04 (the box with the higher bottom).
+    const map = auto9Data.games.unfinishedBusiness.maps.DLC_L03_Dumpster_ALL;
+    const floorOf = (name) => map.floors.findIndex(f => f.image.endsWith(`${name}.webp`));
+    const upper = map.floors[floorOf('T_DLC_L03_Dumpster_04')].boxes.find(b => b[2] > 800 && b[2] < 900);
+    const lower = map.floors[floorOf('T_DLC_L03_Dumpster_03')].boxes.find(b => b[5] > 900 && b[5] < 1000);
+    const x = (Math.max(upper[0], lower[0]) + Math.min(upper[3], lower[3])) / 2;
+    const y = (Math.max(upper[1], lower[1]) + Math.min(upper[4], lower[4])) / 2;
+    assert.strictEqual(Auto9Map.floorAt(map, x, y, 900), floorOf('T_DLC_L03_Dumpster_04'));
+    assert.strictEqual(Auto9Map.floorAt(map, x, y, 500), floorOf('T_DLC_L03_Dumpster_03'));
+    // Outside every box: the level's own map.
+    assert.strictEqual(Auto9Map.floorAt(map, x, y, -100000), map.start);
+    for (const game of games) {
+        for (const [row, m] of Object.entries(game.maps)) {
+            for (const f of m.floors) for (const b of f.boxes) assert.ok(b.length === 6 && b[0] <= b[3] && b[1] <= b[4] && b[2] <= b[5], `${row}: floor box`);
+        }
+    }
 });
 
 test('a chip turned away from the power cuts off everything behind it', () => {

@@ -38,7 +38,13 @@ const Auto9Map = (() => {
         img.draggable = false;
         const layer = document.createElement('div');
         layer.className = 'map-markers';
-        inner.append(img, layer);
+        // The live player: an arrow pointing where they look (yaw 0 = world +X = right on the map).
+        const player = document.createElement('div');
+        player.className = 'map-player';
+        player.hidden = true;
+        player.innerHTML = '<svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="M10 0 L-7 -7.5 L-3 0 L-7 7.5 Z"/></svg>';
+        player.title = 'you';
+        inner.append(img, layer, player);
         const tip = document.createElement('div');
         tip.className = 'map-tip';
         tip.hidden = true;
@@ -60,6 +66,7 @@ const Auto9Map = (() => {
         let shown = [];   // markers on screen
         let pinned = false; // the tooltip was opened by a click and stays until dismissed
         let scale = 1, x = 0, y = 0, minScale = 1;
+        let touched = 0; // when the user last moved or zoomed the map; following waits a while after
 
         function apply() {
             inner.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
@@ -182,6 +189,7 @@ const Auto9Map = (() => {
         const pointers = new Map();
         let pinch = null, moved = false;
         view.addEventListener('pointerdown', (e) => {
+            touched = Date.now();
             if (e.target.closest('.map-zoom, .map-tip') || !floor) return;
             pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
             moved = false;
@@ -222,6 +230,7 @@ const Auto9Map = (() => {
         view.addEventListener('wheel', (e) => {
             if (!floor) return;
             e.preventDefault();
+            touched = Date.now();
             const r = view.getBoundingClientRect();
             zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
         }, { passive: false });
@@ -231,8 +240,8 @@ const Auto9Map = (() => {
             zoomBy(2, e.clientX - r.left, e.clientY - r.top);
         });
         view.addEventListener('keydown', (e) => {
-            if (e.key === '+' || e.key === '=') zoomBy(1.6);
-            else if (e.key === '-') zoomBy(1 / 1.6);
+            if (e.key === '+' || e.key === '=') { touched = Date.now(); zoomBy(1.6); }
+            else if (e.key === '-') { touched = Date.now(); zoomBy(1 / 1.6); }
             else if (e.key === 'Escape') hideTip();
             else if ((e.key === 'c' || e.key === 'C') && isMarker(e.target) && collectable(shown[e.target.dataset.i])) {
                 const m = shown[e.target.dataset.i];
@@ -243,8 +252,55 @@ const Auto9Map = (() => {
         });
         new ResizeObserver(() => { if (floor) { minScale = Math.min(view.clientWidth / floor.w, view.clientHeight / floor.h); zoomBy(1); } }).observe(view);
 
-        return { show, fit };
+        // p: { u, v, yaw, elsewhere } on the shown floor's image, or null to hide the arrow.
+        // elsewhere: the player is on another floor than the one shown.
+        function setPlayer(p) {
+            player.hidden = !p;
+            if (!p) return;
+            player.style.left = `${p.u * 100}%`;
+            player.style.top = `${p.v * 100}%`;
+            player.style.setProperty('--yaw', `${p.yaw}deg`);
+            player.classList.toggle('elsewhere', !!p.elsewhere);
+        }
+
+        // Brings image point u, v back to the middle when it nears the edge of the view, unless the
+        // user moved or zoomed the map in the last few seconds.
+        function follow(u, v) {
+            if (!floor || Date.now() - touched < 4000) return;
+            const px = x + u * floor.w * scale, py = y + v * floor.h * scale;
+            const mx = view.clientWidth * 0.2, my = view.clientHeight * 0.2;
+            if (px >= mx && px <= view.clientWidth - mx && py >= my && py <= view.clientHeight - my) return;
+            x = view.clientWidth / 2 - u * floor.w * scale;
+            y = view.clientHeight / 2 - v * floor.h * scale;
+            clamp();
+            apply();
+        }
+
+        return { show, fit, setPlayer, follow };
     }
 
-    return { KINDS, create };
+    // Where world point x, y lies on floor f's image, as fractions (u right, v down).
+    function toFloor(f, x, y) {
+        const [x0, y0, across] = f.world;
+        return { u: (x - x0) / across, v: (y - y0) / (across * f.h / f.w) };
+    }
+
+    // The floor of `map` the game shows at world point x, y, z: of the floor boxes around it the
+    // one with the highest bottom (as the map data places markers), else the level's own map.
+    function floorAt(map, x, y, z) {
+        let best = map.start, bottom = -Infinity;
+        map.floors.forEach((f, i) => {
+            for (const [x0, y0, z0, x1, y1, z1] of f.boxes) {
+                if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1 && z0 > bottom) {
+                    best = i;
+                    bottom = z0;
+                }
+            }
+        });
+        return best;
+    }
+
+    return { KINDS, create, toFloor, floorAt };
 })();
+
+if (typeof module !== 'undefined') module.exports = Auto9Map;
