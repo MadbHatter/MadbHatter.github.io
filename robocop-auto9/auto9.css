@@ -486,6 +486,71 @@ body.dragging * {
     width: 100%;
 }
 
+/* The live player: an arrow turned the way they look, on top of every marker. */
+.map-player {
+    position: absolute;
+    z-index: 2;
+    width: 30px;
+    height: 30px;
+    transform: translate(-50%, -50%) scale(var(--inv, 1)) rotate(var(--yaw, 0deg));
+    pointer-events: none;
+}
+
+.map-player svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    fill: #ff4d6d;
+    stroke: #fff;
+    stroke-width: 1.6px;
+    filter: drop-shadow(0 0 4px #ff4d6d);
+}
+
+/* On another floor than the one shown. */
+.map-player.elsewhere {
+    opacity: .45;
+}
+
+.live-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin-top: 10px;
+}
+
+.live-bar .check {
+    margin: 0;
+    font-size: 13px;
+}
+
+.live-status {
+    color: var(--fg-muted);
+    font-size: 13px;
+}
+
+.live-status[data-status="live"] {
+    color: var(--accent);
+}
+
+.live-status[data-status="error"] {
+    color: var(--danger);
+}
+
+.live-help {
+    margin: 8px 0 0;
+}
+
+.live-help summary {
+    cursor: pointer;
+}
+
+.live-help ol {
+    margin: 6px 0;
+    padding-left: 20px;
+}
+
 .map-legend .check.none {
     opacity: .5;
 }
