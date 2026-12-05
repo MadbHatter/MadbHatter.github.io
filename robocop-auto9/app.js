@@ -50,7 +50,9 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // gameChosen: the game was picked by hand, so a save of the other game asks before switching.
 // optimize: stat weights (0-5) and the no-penalty switch, shared by both games.
 // mapKinds: marker kinds shown on mission maps, shared by both games.
-const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'save', 'required'];
+// collected: ids ("i") of map markers marked as collected, per game.
+// hideCollected: leave collected markers off the maps, shared by both games.
+const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'save', 'required', 'collected'];
 const freshGame = (game) => ({
     boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
     technology: 10,
@@ -58,6 +60,7 @@ const freshGame = (game) => ({
     placements: {},
     save: null,
     required: {},
+    collected: [],
 });
 const state = {
     game: GAMES[0],
@@ -66,6 +69,7 @@ const state = {
     stashed: {},
     optimize: { weights: Object.fromEntries(Auto9Sim.STATS.map(s => [s, 1])), noPenalty: false },
     mapKinds: Auto9Map.KINDS.filter(([, , on]) => on).map(([id]) => id),
+    hideCollected: false,
 };
 // openMissions: missions expanded on the missions tab
 // scrollToSave: the missions page still has to scroll to the save's mission
@@ -82,6 +86,7 @@ function readGame(saved, game) {
     if (saved.placements && typeof saved.placements === 'object') out.placements = saved.placements;
     if (saved.save && typeof saved.save === 'object') out.save = saved.save;
     if (saved.required && typeof saved.required === 'object') out.required = saved.required;
+    if (Array.isArray(saved.collected)) out.collected = saved.collected.filter(id => typeof id === 'string');
     return out;
 }
 
@@ -103,6 +108,7 @@ function load() {
             state.optimize.noPenalty = o.noPenalty === true;
         }
         if (Array.isArray(saved.mapKinds)) state.mapKinds = saved.mapKinds.filter(k => Auto9Map.KINDS.some(([id]) => id === k));
+        state.hideCollected = saved.hideCollected === true;
     } catch { /* corrupt or blocked storage: start fresh */ }
 }
 
@@ -351,7 +357,24 @@ function describeMarker(m) {
     return { title, lines };
 }
 
-const mapViewer = Auto9Map.create($('map-view'), describeMarker);
+// state.collected as a Set, rebuilt when the array changes (marks, game switch, storage).
+let collectedCache = { list: null, set: new Set() };
+function collectedSet() {
+    if (collectedCache.list !== state.collected) collectedCache = { list: state.collected, set: new Set(state.collected) };
+    return collectedCache.set;
+}
+
+const mapViewer = Auto9Map.create($('map-view'), {
+    describe: describeMarker,
+    collectable: (m) => m.k !== 'objective',
+    // A quest target can be the same actor as an item; only the item gets the mark.
+    collected: (m) => m.k !== 'objective' && collectedSet().has(m.i),
+    onCollect: (m, on) => {
+        state.collected = on ? [...state.collected, m.i] : state.collected.filter(i => i !== m.i);
+        persist();
+        renderMap();
+    },
+});
 
 // The levels of a mission that have a map: its own level first, then its interiors.
 const missionMaps = (m) => m.levels.filter(row => gameData().maps[row]);
@@ -362,7 +385,8 @@ function selectMapMission(m) {
     renderMap();
 }
 
-function renderMap() {
+// keepView: another floor of the same level, shown on the same spot at the same zoom.
+function renderMap(keepView = false) {
     const { mission, row } = ui.map;
     const map = row && gameData().maps[row];
     const kinds = new Set(state.mapKinds);
@@ -384,24 +408,45 @@ function renderMap() {
         $('map-legend').replaceChildren();
         return;
     }
-    const visible = (f) => f.markers.filter(mk => kinds.has(mk.k)).length;
+    const done = collectedSet();
+    const onMap = (mk) => kinds.has(mk.k) && !(state.hideCollected && done.has(mk.i));
+    const visible = (f) => f.markers.filter(onMap).length;
     $('map-floors').replaceChildren(...(map.floors.length > 1 ? map.floors : []).map((f, i) => {
-        const b = choice(`floor ${i + 1}${visible(f) ? ` · ${visible(f)}` : ''}`, i === ui.map.floor, () => { ui.map.floor = i; renderMap(); });
+        const b = choice(`floor ${i + 1}${visible(f) ? ` · ${visible(f)}` : ''}`, i === ui.map.floor, () => { ui.map.floor = i; renderMap(true); });
         b.title = i === map.start ? 'the map the game shows first here' : '';
         return b;
     }));
+    // Per kind: on this floor / on the whole map (all floors of this area), and how many of those are collected.
     const floor = map.floors[ui.map.floor];
-    $('map-legend').replaceChildren(...Auto9Map.KINDS.map(([id, label]) => {
-        const count = floor.markers.filter(mk => mk.k === id).length;
+    const all = map.floors.flatMap(f => f.markers);
+    const legend = Auto9Map.KINDS.map(([id, label]) => {
+        const here = floor.markers.filter(mk => mk.k === id).length;
+        const total = all.filter(mk => mk.k === id);
+        const got = total.filter(mk => done.has(mk.i)).length;
         const box = el('input', { type: 'checkbox', checked: kinds.has(id) });
         box.addEventListener('change', () => {
             state.mapKinds = Auto9Map.KINDS.map(([k]) => k).filter(k => (k === id ? box.checked : kinds.has(k)));
             persist();
             renderMap();
         });
-        return el('label', { className: `check legend-${id}${count ? '' : ' none'}` }, box, el('span', { className: `mk mk-${id}` }), el('span', { textContent: `${label} ${count}` }));
-    }));
-    mapViewer.show(floor, kinds);
+        const counts = map.floors.length > 1 ? `${here} / ${total.length}` : String(total.length);
+        const item = el('label', { className: `check${total.length ? '' : ' none'}` }, box, el('span', { className: `mk mk-${id}` }),
+            el('span', { textContent: label }), el('span', { className: 'count', textContent: counts + (got ? ` · ${got} ✓` : '') }));
+        item.title = `${map.floors.length > 1 ? `${here} on this floor, ` : ''}${total.length} on this map${got ? `, ${got} collected` : ''}`;
+        return item;
+    });
+    const marked = all.filter(mk => done.has(mk.i)).length;
+    const hide = el('input', { type: 'checkbox', checked: state.hideCollected });
+    hide.addEventListener('change', () => {
+        state.hideCollected = hide.checked;
+        persist();
+        renderMap();
+    });
+    $('map-legend').replaceChildren(
+        ...(map.floors.length > 1 ? [el('p', { className: 'legend-head', textContent: 'this floor / whole map' })] : []),
+        ...legend,
+        el('label', { className: 'check hide-collected' }, hide, el('span', { textContent: `hide collected (${marked} here)` })));
+    mapViewer.show(floor, kinds, keepView, state.hideCollected);
 }
 
 function render() {

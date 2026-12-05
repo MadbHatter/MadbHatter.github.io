@@ -59,7 +59,11 @@ test('every mission has a map, and every map marker sits on its floor and names 
         for (const m of game.missions) assert.ok(m.levels.some(row => game.maps[row]), `${game.name} ${m.mission} has no map`);
         for (const [row, map] of Object.entries(game.maps)) {
             assert.ok(map.floors[map.start], `${row}: start floor`);
+            const items = map.floors.flatMap(f => f.markers).filter(mk => mk.k !== 'objective').map(mk => mk.i);
+            assert.ok(items.every(i => typeof i === 'string' && i), `${row}: marker without an id`);
+            assert.strictEqual(new Set(items).size, items.length, `${row}: two items share an id, so marking one would mark both`);
             for (const f of map.floors) {
+                assert.ok(f.world.length === 3 && f.world.every(Number.isFinite) && f.world[2] > 0, `${row}: floor world rectangle`);
                 for (const mk of f.markers) {
                     assert.ok(mk.u >= 0 && mk.u <= 1 && mk.v >= 0 && mk.v <= 1, `${row}: marker off its image`);
                     if (mk.k !== 'objective') continue;
