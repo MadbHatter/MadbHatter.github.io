@@ -12,7 +12,7 @@
     <!-- ?v= makes browsers fetch matching copies of this app's files after an update (GitHub Pages
          lets each file be cached for 10 minutes on its own). Raise it with every change to them;
          app.js passes it on to the optimizer worker. -->
-    <link href="auto9.css?v=12" rel="stylesheet">
+    <link href="auto9.css?v=13" rel="stylesheet">
 </head>
 
 <body>
@@ -129,13 +129,29 @@
         </section>
 
         <section id="missions" class="panel" role="tabpanel" aria-labelledby="tab-missions" hidden>
-            <div class="pane">
-                <h1 class="pane-title">missions</h1>
-                <p class="hint">Boards, chips and quests per mission, from the game files. Chips only come from OCP
-                    containers (1–3 chips each) and from merging. Leaving a mission's area ends its side quests; some
-                    are picked up at the police station a mission earlier. Chip percentages use the Technology skill
-                    set in the planner.</p>
-                <ol class="mission-list" id="mission-list"></ol>
+            <div class="missions-layout">
+                <div class="pane">
+                    <h1 class="pane-title">missions</h1>
+                    <p class="hint">Boards, chips and quests per mission, from the game files. Chips only come from OCP
+                        containers (1–3 chips each) and from merging. Leaving a mission's area ends its side quests;
+                        some are picked up at the police station a mission earlier. Chip percentages use the Technology
+                        skill set in the planner. Open a mission to see its map.</p>
+                    <ol class="mission-list" id="mission-list"></ol>
+                </div>
+
+                <div class="pane map-pane">
+                    <h1 class="pane-title" id="map-title">map</h1>
+                    <div class="map-bar">
+                        <div class="map-choices" id="map-areas" role="group" aria-label="Area"></div>
+                        <div class="map-choices" id="map-floors" role="group" aria-label="Floor"></div>
+                    </div>
+                    <div class="map-view" id="map-view" tabindex="0" aria-label="Map. Drag to move; wheel, + and − to zoom."></div>
+                    <div class="map-legend" id="map-legend" role="group" aria-label="Shown on the map"></div>
+                    <p class="hint" id="map-note">The game's own maps and markers at the places the game files put
+                        things. Quest targets are where the game points its objective marker; a step is named when
+                        the game sets the target together with it. Faded markers appear later in the mission. Heights
+                        are in meters, to tell floors apart where one map shows several.</p>
+                </div>
             </div>
         </section>
 
@@ -160,11 +176,12 @@
         </form>
     </dialog>
 
-    <script src="data.js?v=12"></script>
-    <script src="sim.js?v=12"></script>
-    <script src="save.js?v=12"></script>
-    <script src="render.js?v=12"></script>
-    <script src="app.js?v=12"></script>
+    <script src="data.js?v=13"></script>
+    <script src="sim.js?v=13"></script>
+    <script src="save.js?v=13"></script>
+    <script src="render.js?v=13"></script>
+    <script src="maps.js?v=13"></script>
+    <script src="app.js?v=13"></script>
 </body>
 
 </html>

@@ -271,6 +271,184 @@ body.dragging * {
 
 /* ---- missions ---- */
 
+.missions-layout {
+    display: grid;
+    grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+@media (max-width: 900px) {
+    .missions-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* ---- mission map ---- */
+
+/* Sticky, and short enough to stay whole in the window: title, buttons, map, legend and note. */
+.map-pane {
+    position: sticky;
+    top: 12px;
+}
+
+.map-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.map-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.map-choices:empty {
+    display: none;
+}
+
+.choice[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--selection);
+    color: var(--accent);
+}
+
+.map-view {
+    position: relative;
+    height: min(760px, calc(100vh - 365px));
+    min-height: 300px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: #040a08;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+.map-view:active {
+    cursor: grabbing;
+}
+
+.map-view[hidden] {
+    display: none;
+}
+
+.map-inner {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+}
+
+.map-inner img {
+    display: block;
+}
+
+.map-markers {
+    position: absolute;
+    inset: 0;
+}
+
+.map-zoom {
+    position: absolute;
+    right: 8px;
+    top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.map-zoom .btn {
+    width: 30px;
+    padding: 2px 0;
+}
+
+.map-tip {
+    position: absolute;
+    z-index: 2;
+    max-width: 300px;
+    padding: 6px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-raised);
+    font-size: 13px;
+    pointer-events: none;
+}
+
+.map-tip strong {
+    display: block;
+    margin-bottom: 2px;
+}
+
+.map-tip div {
+    color: var(--fg-muted);
+}
+
+/* A marker: a dot of its kind's color; quest targets are diamonds, boards squares. */
+.mk {
+    --c: var(--fg-muted);
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    padding: 0;
+    border: 2px solid #040a08;
+    border-radius: 50%;
+    background: var(--c);
+}
+
+.map-markers .mk {
+    position: absolute;
+    transform: translate(-50%, -50%) scale(var(--inv, 1));
+    cursor: pointer;
+}
+
+.map-markers .mk:hover,
+.map-markers .mk:focus-visible {
+    outline: 2px solid var(--fg);
+    z-index: 1;
+}
+
+.mk.later {
+    opacity: .55;
+}
+
+.mk-objective { --c: var(--accent-2); border-radius: 2px; rotate: 45deg; }
+.mk-board { --c: var(--warn); border-radius: 2px; width: 15px; height: 15px; }
+.mk-chips { --c: var(--accent); }
+.mk-skill { --c: #c792ea; }
+.mk-safe { --c: #b8c4d0; border-radius: 2px; }
+.mk-stash { --c: #ff9e64; }
+.mk-quest { --c: #ff79c6; }
+.mk-weapon { --c: var(--danger); width: 10px; height: 10px; }
+.mk-evidence { --c: #e5c07b; width: 10px; height: 10px; }
+.mk-battery { --c: #56b6c2; width: 10px; height: 10px; }
+.mk-ammo { --c: #8b96a5; width: 9px; height: 9px; }
+.mk-other { --c: #5c6675; width: 9px; height: 9px; }
+
+.map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    margin-top: 10px;
+}
+
+.map-legend .check {
+    margin: 0;
+    font-size: 13px;
+}
+
+.map-legend .check.none {
+    opacity: .5;
+}
+
+.map-note,
+#map-note {
+    margin: 8px 0 0;
+}
+
 .mission-list {
     margin: 0;
     padding: 0;

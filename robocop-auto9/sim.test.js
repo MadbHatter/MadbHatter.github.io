@@ -54,6 +54,29 @@ test('every board location and save level points at exactly one mission', () => 
     assert.strictEqual(rc.find(m => m.levels.includes('L19_INT_Sewers_ALL')).mission, '20 - Downtown');
 });
 
+test('every mission has a map, and every map marker sits on its floor and names real quest steps', () => {
+    for (const game of games) {
+        for (const m of game.missions) assert.ok(m.levels.some(row => game.maps[row]), `${game.name} ${m.mission} has no map`);
+        for (const [row, map] of Object.entries(game.maps)) {
+            assert.ok(map.floors[map.start], `${row}: start floor`);
+            for (const f of map.floors) {
+                for (const mk of f.markers) {
+                    assert.ok(mk.u >= 0 && mk.u <= 1 && mk.v >= 0 && mk.v <= 1, `${row}: marker off its image`);
+                    if (mk.k !== 'objective') continue;
+                    for (const [id, stages] of mk.q) {
+                        const quest = game.quests[id];
+                        assert.ok(quest, `${row}: unknown quest ${id}`);
+                        for (const s of stages) assert.ok(quest.steps[s], `${row}: ${id} has no step ${s}`);
+                    }
+                }
+            }
+        }
+    }
+    // Who Killed Simon Page? points at Simon's office for finding Agatha (step 14).
+    const office = auto9Data.games.rogueCity.maps.L19_INT_SimonOffice_ALL.floors.flatMap(f => f.markers);
+    assert.ok(office.some(mk => mk.k === 'objective' && mk.q.some(([id, s]) => id === 'OB_L19_SQ_CSI2' && s.includes(14))));
+});
+
 test('a chip turned away from the power cuts off everything behind it', () => {
     // The straight chip in slot 18 carries power left-right; turned upright it blocks.
     const turned = TIER4_2.map(c => (c[0] === 18 ? [18, 'PassThrough', 1, 20] : c));

@@ -49,6 +49,7 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // These GAME_FIELDS belong to the game shown (state.game); the other game's wait in `stashed`.
 // gameChosen: the game was picked by hand, so a save of the other game asks before switching.
 // optimize: stat weights (0-5) and the no-penalty switch, shared by both games.
+// mapKinds: marker kinds shown on mission maps, shared by both games.
 const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'save', 'required'];
 const freshGame = (game) => ({
     boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
@@ -64,10 +65,12 @@ const state = {
     ...freshGame(GAMES[0]),
     stashed: {},
     optimize: { weights: Object.fromEntries(Auto9Sim.STATS.map(s => [s, 1])), noPenalty: false },
+    mapKinds: Auto9Map.KINDS.filter(([, , on]) => on).map(([id]) => id),
 };
 // openMissions: missions expanded on the missions tab
 // scrollToSave: the missions page still has to scroll to the save's mission
-const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true };
+// map: the mission, area (level row) and floor index the missions page's map shows
+const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true, map: { mission: null, row: null, floor: 0 } };
 
 // One game's fields from storage, checked against that game's boards.
 function readGame(saved, game) {
@@ -99,6 +102,7 @@ function load() {
             for (const s of Auto9Sim.STATS) if (Number.isInteger(o.weights?.[s]) && o.weights[s] >= 0 && o.weights[s] <= 5) state.optimize.weights[s] = o.weights[s];
             state.optimize.noPenalty = o.noPenalty === true;
         }
+        if (Array.isArray(saved.mapKinds)) state.mapKinds = saved.mapKinds.filter(k => Auto9Map.KINDS.some(([id]) => id === k));
     } catch { /* corrupt or blocked storage: start fresh */ }
 }
 
@@ -304,7 +308,7 @@ function renderMissions() {
         if (other.length) body.append(el('p', { className: 'muted', textContent: `Also: ${other.map(q => q.name).join(', ')}.` }));
         if (!found.length && !count && !side.length) body.append(el('p', { className: 'muted', textContent: 'No boards, chips or side quests.' }));
 
-        const head = el('summary', {},
+        const head = el('summary', { onclick: () => { if (!details.open) selectMapMission(m); } },
             el('span', { className: 'num', textContent: String(number(m)) }),
             el('span', { className: 'title', textContent: m.mission.slice(5) }),
             ...(m === here ? [el('span', { className: 'here', textContent: 'your save' })] : []),
@@ -323,6 +327,81 @@ function scrollToSaveMission() {
     if (!ui.scrollToSave || $('missions').hidden || !current) return;
     ui.scrollToSave = false;
     current.scrollIntoView({ block: 'center' });
+}
+
+// ---- mission maps ----
+
+const KIND_NAMES = Object.fromEntries(Auto9Map.KINDS.map(([id, label]) => [id, label]));
+
+// Tooltip of a map marker: what it is, the quest steps it marks, how high it is.
+function describeMarker(m) {
+    const lines = [];
+    let title = m.t || KIND_NAMES[m.k];
+    if (m.k === 'objective') {
+        const quests = m.q.map(([id, stages]) => [gameData().quests[id], stages]).filter(([q]) => q);
+        title = quests.map(([q]) => q.name).join(' / ') || 'Quest target';
+        for (const [q, stages] of quests) {
+            const steps = stages.map(s => q.steps[s]).filter(Boolean);
+            const prefix = quests.length > 1 ? `${q.name}: ` : '';
+            lines.push(`${prefix}${steps.length ? steps.join('; ') : 'a step the level script doesn\'t name'}`);
+        }
+    }
+    if (m.h) lines.push('Appears later in the mission.');
+    lines.push(`Height ${m.z} m`);
+    return { title, lines };
+}
+
+const mapViewer = Auto9Map.create($('map-view'), describeMarker);
+
+// The levels of a mission that have a map: its own level first, then its interiors.
+const missionMaps = (m) => m.levels.filter(row => gameData().maps[row]);
+
+function selectMapMission(m) {
+    const row = m ? missionMaps(m)[0] : null;
+    ui.map = { mission: m || null, row: row || null, floor: row ? gameData().maps[row].start : 0 };
+    renderMap();
+}
+
+function renderMap() {
+    const { mission, row } = ui.map;
+    const map = row && gameData().maps[row];
+    const kinds = new Set(state.mapKinds);
+    const choice = (label, pressed, onclick) => {
+        const b = el('button', { type: 'button', className: 'btn small choice', textContent: label, onclick });
+        b.setAttribute('aria-pressed', String(pressed));
+        return b;
+    };
+    $('map-title').textContent = mission ? `map · ${mission.mission.slice(5).toLowerCase()}` : 'map';
+    const areas = mission ? missionMaps(mission) : [];
+    $('map-areas').replaceChildren(...(areas.length > 1 ? areas : []).map(r => choice(gameData().maps[r].name, r === row, () => {
+        ui.map.row = r;
+        ui.map.floor = gameData().maps[r].start;
+        renderMap();
+    })));
+    $('map-view').hidden = !map;
+    if (!map) {
+        $('map-floors').replaceChildren();
+        $('map-legend').replaceChildren();
+        return;
+    }
+    const visible = (f) => f.markers.filter(mk => kinds.has(mk.k)).length;
+    $('map-floors').replaceChildren(...(map.floors.length > 1 ? map.floors : []).map((f, i) => {
+        const b = choice(`floor ${i + 1}${visible(f) ? ` · ${visible(f)}` : ''}`, i === ui.map.floor, () => { ui.map.floor = i; renderMap(); });
+        b.title = i === map.start ? 'the map the game shows first here' : '';
+        return b;
+    }));
+    const floor = map.floors[ui.map.floor];
+    $('map-legend').replaceChildren(...Auto9Map.KINDS.map(([id, label]) => {
+        const count = floor.markers.filter(mk => mk.k === id).length;
+        const box = el('input', { type: 'checkbox', checked: kinds.has(id) });
+        box.addEventListener('change', () => {
+            state.mapKinds = Auto9Map.KINDS.map(([k]) => k).filter(k => (k === id ? box.checked : kinds.has(k)));
+            persist();
+            renderMap();
+        });
+        return el('label', { className: `check legend-${id}${count ? '' : ' none'}` }, box, el('span', { className: `mk mk-${id}` }), el('span', { textContent: `${label} ${count}` }));
+    }));
+    mapViewer.show(floor, kinds);
 }
 
 function render() {
@@ -683,6 +762,7 @@ function switchGame(game) {
     render();
     renderMissions();
     scrollToSaveMission();
+    selectMapMission(saveMission() || gameData().missions[0]);
 }
 
 function renderGameSelect() {
@@ -741,6 +821,7 @@ async function importSave(file) {
     renderMissions();
     ui.scrollToSave = true;
     scrollToSaveMission();
+    if (here) selectMapMission(here);
     toast(`${switched ? `Switched to ${gameName(state.game)}. ` : ''}Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}.`);
 }
 
@@ -795,6 +876,7 @@ showTab();
 if (saveMission()) ui.openMissions.add(saveMission().mission);
 renderMissions();
 scrollToSaveMission();
+selectMapMission(saveMission() || gameData().missions[0]);
 new ResizeObserver(() => { if (geo) drawBoard(); }).observe($('canvas-wrap'));
 Auto9Render.load(auto9Data.perks.map(p => p.id))
     .then(render)
