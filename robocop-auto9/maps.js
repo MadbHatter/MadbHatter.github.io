@@ -174,17 +174,29 @@ const Auto9Map = (() => {
             tip.replaceChildren(t, ...lines.map(line => Object.assign(document.createElement('div'), { textContent: line })));
             if (collected(m)) tip.append(Object.assign(document.createElement('div'), { className: 'done', textContent: 'Collected.' }));
             if (pin) {
-                const button = (label, run) => {
+                // confirm: a label for a second click the action waits for (it disarms after 4 s).
+                const button = (label, run, confirm) => {
                     const b = document.createElement('button');
                     b.type = 'button';
                     b.className = 'btn small';
                     b.textContent = label;
-                    b.addEventListener('click', () => { hideTip(); run(); });
+                    let armed = null;
+                    b.addEventListener('click', () => {
+                        if (confirm && !armed) {
+                            b.textContent = confirm;
+                            b.classList.add('armed');
+                            armed = setTimeout(() => { armed = null; b.textContent = label; b.classList.remove('armed'); }, 4000);
+                            return;
+                        }
+                        clearTimeout(armed);
+                        hideTip();
+                        run();
+                    });
                     return b;
                 };
                 const buttons = [
                     ...(collectable(m) ? [button(collected(m) ? 'not collected' : 'mark collected', () => onCollect(m, !collected(m)))] : []),
-                    ...actions(m).map(({ label, run }) => button(label, run)),
+                    ...actions(m).map(({ label, run, confirm }) => button(label, run, confirm)),
                 ];
                 if (buttons.length) {
                     const row = Object.assign(document.createElement('div'), { className: 'tip-actions' });
