@@ -463,12 +463,12 @@ function renderMap(keepView = false) {
 
 // ---- live map (the Auto9Live mod, see live.js) ----
 
-// Ids of the collectable markers on a game's maps, so taken items of other levels are left out.
-const collectableIds = {};
-function gameCollectableIds() {
-    collectableIds[state.game] ??= new Set(Object.values(gameData().maps)
-        .flatMap(m => m.floors.flatMap(f => f.markers.filter(mk => mk.k !== 'objective').map(mk => mk.i))));
-    return collectableIds[state.game];
+// Marker ids of the mod's actor ids, hashed once each.
+const liveIds = new Map();
+function liveId(actor) {
+    let id = liveIds.get(actor);
+    if (id === undefined) liveIds.set(actor, id = Auto9Save.markerId(actor));
+    return id;
 }
 
 function onLive(data) {
@@ -477,13 +477,13 @@ function onLive(data) {
     if (follow && data.game !== state.game && auto9Data.games[data.game]?.maps[data.level]) switchGame(data.game);
     ui.live = data;
     if (data.game !== state.game) return;
-    // Items the game has as picked up or opened become collected (the save import can undo).
-    const known = gameCollectableIds(), have = collectedSet();
-    const taken = [...new Set(data.taken.map(Auto9Save.markerId))].filter(i => known.has(i) && !have.has(i));
-    if (taken.length) {
-        state.collected = [...state.collected, ...taken];
-        persist();
-    }
+    // The running game is the truth for the items of its loaded levels and the owned boards, so
+    // reloading an older save also clears marks.
+    const loot = {};
+    for (const actor of data.taken) loot[liveId(actor)] = true;
+    for (const actor of data.left || []) loot[liveId(actor)] = false;
+    const { changed } = applyCollected(loot, Array.isArray(data.boards) ? new Set(data.boards) : null);
+    if (changed) persist();
     const map = gameData().maps[data.level];
     if (follow && map && data.player) {
         const floor = Auto9Map.floorAt(map, data.player.x, data.player.y, data.player.z);
@@ -494,7 +494,7 @@ function onLive(data) {
             return;
         }
     }
-    if (taken.length) renderMap();
+    if (changed) renderMap();
     else showPlayer();
 }
 
@@ -980,25 +980,31 @@ async function importSave(file) {
     toast(`${switched ? `Switched to ${gameName(state.game)}. ` : ''}Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}, ${marked} map items collected.`);
 }
 
-// The save's word on the map markers it knows: its records of loot, containers, safes and
-// training disks in the levels visited, and the owned boards for board pickups. Marks on
-// markers the save says nothing about stay. Returns how many of this game's markers the save
-// counts as collected.
+// The save's word on the map markers it knows (see applyCollected). Returns how many of this
+// game's markers the save counts as collected.
 function importCollected(s) {
-    const owned = new Set(Object.keys(s.boards));
+    return applyCollected(s.loot, new Set(Object.keys(s.boards))).collected;
+}
+
+// A source's word (a save or the running game) on the map markers it knows: loot, containers,
+// safes and training disks (loot: marker id -> taken) and, given the owned boards, board pickups.
+// Marks on markers it says nothing about stay. Returns how many of this game's markers it counts
+// as collected, and whether any mark changed.
+function applyCollected(loot, owned) {
     const says = new Map();
     for (const map of Object.values(gameData().maps)) {
         for (const f of map.floors) {
             for (const mk of f.markers) {
                 if (mk.k === 'objective') continue;
-                if (mk.k === 'board' && mk.b) says.set(mk.i, owned.has(mk.b));
-                else if (mk.i in s.loot) says.set(mk.i, s.loot[mk.i]);
+                if (mk.k === 'board' && mk.b) { if (owned) says.set(mk.i, owned.has(mk.b)); }
+                else if (mk.i in loot) says.set(mk.i, loot[mk.i]);
             }
         }
     }
-    const got = [...says].filter(([, looted]) => looted).map(([i]) => i);
-    state.collected = [...state.collected.filter(i => !says.has(i)), ...got];
-    return got.length;
+    const have = collectedSet();
+    const changed = [...says].some(([i, taken]) => have.has(i) !== taken);
+    if (changed) state.collected = [...state.collected.filter(i => !says.has(i)), ...[...says].filter(([, taken]) => taken).map(([i]) => i)];
+    return { collected: [...says.values()].filter(Boolean).length, changed };
 }
 
 $('load-save').addEventListener('click', () => $('save-file').click());
