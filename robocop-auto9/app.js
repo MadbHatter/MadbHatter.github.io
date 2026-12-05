@@ -524,7 +524,12 @@ function liveStatus(status, detail) {
     }
 }
 
+// Folder mode (Chrome, Edge) opens the Auto9Live folder; file mode (Firefox) picks live.json.
 async function startLive(pickNew) {
+    if (Auto9Live.mode === 'file') {
+        $('live-file').click();
+        return;
+    }
     try {
         await Auto9Live.connect(pickNew);
     } catch (err) {
@@ -535,16 +540,16 @@ async function startLive(pickNew) {
 Auto9Live.init(onLive, liveStatus);
 $('live-button').addEventListener('click', () => (Auto9Live.running ? Auto9Live.disconnect() : startLive(false)));
 $('live-folder').addEventListener('click', () => startLive(true));
+$('live-folder').textContent = Auto9Live.mode === 'file' ? 'pick the file again' : 'pick another folder';
+$('live-file').addEventListener('change', (e) => {
+    if (e.target.files[0]) Auto9Live.connectFile(e.target.files[0]);
+    e.target.value = '';
+});
 $('live-follow').addEventListener('change', () => {
     state.liveFollow = $('live-follow').checked;
     persist();
     if (state.liveFollow && ui.live) onLive(ui.live);
 });
-if (!Auto9Live.supported) {
-    $('live-button').disabled = true;
-    $('live-button').title = 'needs Chrome or Edge';
-    $('live-status').textContent = 'needs Chrome or Edge';
-}
 
 function render() {
     $('board-title').textContent = boardLabel(board()).toLowerCase();
