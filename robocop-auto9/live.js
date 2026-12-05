@@ -45,9 +45,10 @@ const Auto9Live = (() => {
             data = JSON.parse(await read());
         } catch (err) {
             // Only a withdrawn permission ends the feed. Anything else is the file being replaced
-            // by the mod right then (missing, locked: Chrome aborts the read, half written) or
-            // not there yet: try again next time.
-            if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
+            // by the mod right then (missing; locked: Chrome aborts the read, or calls it a
+            // SecurityError, "certain files are unsafe..."; half written) or not there yet: try
+            // again next time.
+            if (err.name === 'NotAllowedError') {
                 stop();
                 onStatus('error', err.message);
                 return;
@@ -122,13 +123,21 @@ const Auto9Live = (() => {
             return await folder.requestPermission({ mode: 'readwrite' }) === 'granted';
         },
         // Writes command.json for the mod, which runs it once and answers in live.json's
-        // "command" with the same id. Returns that id.
+        // "command" with the same id. Returns that id. A write that collides with the mod's own
+        // file work (Chrome: SecurityError and the like) is tried again a few times.
         async send(command) {
             const id = Date.now();
-            const writable = await (await folder.getFileHandle('command.json', { create: true })).createWritable();
-            await writable.write(JSON.stringify({ id, ...command }));
-            await writable.close();
-            return id;
+            for (let attempt = 1; ; attempt++) {
+                try {
+                    const writable = await (await folder.getFileHandle('command.json', { create: true })).createWritable();
+                    await writable.write(JSON.stringify({ id, ...command }));
+                    await writable.close();
+                    return id;
+                } catch (err) {
+                    if (err.name === 'NotAllowedError' || attempt === 5) throw err;
+                    await new Promise(resolve => setTimeout(resolve, 150));
+                }
+            }
         },
         get running() { return timer !== null; },
     };
