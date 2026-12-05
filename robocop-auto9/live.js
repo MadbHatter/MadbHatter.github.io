@@ -37,22 +37,25 @@ const Auto9Live = (() => {
     let onData = () => {}, onStatus = () => {};
 
     async function poll() {
+        let data;
         try {
-            const data = JSON.parse(await read());
-            // The first read only learns the counter: a file left from an earlier session isn't live.
-            if (lastSeq !== undefined && data.seq !== lastSeq) {
-                lastChange = Date.now();
-                onData(data);
-            }
-            lastSeq = data.seq;
+            data = JSON.parse(await read());
         } catch (err) {
-            // Missing (game not started yet, or mid-replace) or half written: try again next time.
-            if (!['NotFoundError', 'NotReadableError'].includes(err.name) && !(err instanceof SyntaxError)) {
+            // Only a withdrawn permission ends the feed. Anything else is the file being replaced
+            // by the mod right then (missing, locked: Chrome aborts the read, half written) or
+            // not there yet: try again next time.
+            if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
                 stop();
                 onStatus('error', err.message);
                 return;
             }
         }
+        // The first read only learns the counter: a file left from an earlier session isn't live.
+        if (data && lastSeq !== undefined && data.seq !== lastSeq) {
+            lastChange = Date.now();
+            onData(data);
+        }
+        if (data) lastSeq = data.seq;
         onStatus(Date.now() - lastChange < FRESH_MS ? 'live' : 'waiting', label);
     }
 
