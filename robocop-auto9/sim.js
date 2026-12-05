@@ -122,11 +122,10 @@ const Auto9Sim = (() => {
         return result.penalties.reduce((a, x) => a + Math.round(x * 100), 0);
     }
 
-    // Boost range [min, max] of chips found during a mission (and the ceiling of merged chips).
-    // The chip randomizer steps it up once the main quests of missions 10 and 19 are complete
-    // (objectives OB_L10_MQ_PoliceStation and OB_L19_MQ_PoliceStation).
-    function chipBoostRange(mission) {
-        return mission > 19 ? [20, 25] : mission > 10 ? [15, 20] : [10, 15];
+    // Boost range [min, max] of chips found during a mission. The chip randomizer steps it up once
+    // the main quests of the two missions in `steps` (a game's chipSteps in data.js) are complete.
+    function chipBoostRange(steps, mission) {
+        return mission > steps[1] ? [20, 25] : mission > steps[0] ? [15, 20] : [10, 15];
     }
 
     // Each stat's percent as the game's Auto-9 panel shows it, for a simulate() result.

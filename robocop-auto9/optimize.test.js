@@ -10,7 +10,7 @@ vm.createContext(ctx);
 const src = ['data.js', 'sim.js', 'optimize.js'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
 vm.runInContext(src + '\nthis.auto9Data = auto9Data; this.Auto9Sim = Auto9Sim; this.Auto9Optimize = Auto9Optimize;', ctx);
 const { auto9Data, Auto9Sim: Sim, Auto9Optimize: Opt } = ctx;
-const board = (id) => auto9Data.boards.find(b => b.id === id);
+const board = (id) => auto9Data.games.rogueCity.boards.find(b => b.id === id);
 
 // The same HiGHS build the site ships.
 let highs;

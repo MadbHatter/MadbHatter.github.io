@@ -10,7 +10,8 @@ vm.createContext(ctx);
 const src = ['data.js', 'sim.js'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
 vm.runInContext(src + '\nthis.auto9Data = auto9Data; this.Auto9Sim = Auto9Sim;', ctx);
 const { auto9Data, Auto9Sim: Sim } = ctx;
-const board = (id) => auto9Data.boards.find(b => b.id === id);
+const games = Object.values(auto9Data.games);
+const board = (id) => auto9Data.games.rogueCity.boards.find(b => b.id === id);
 
 // A real Tier 4.2 build from a save, with the stats and perks the game saved for it.
 const TIER4_2 = [
@@ -36,17 +37,21 @@ test('chip percents round half to even like the game (Technology 10)', () => {
     assert.strictEqual(Sim.percent(20, 0), 20);
 });
 
-test('found chips get stronger after missions 10 and 19', () => {
-    const ranges = [1, 10, 11, 19, 20, 27].map(n => [...Sim.chipBoostRange(n)]);
-    assert.deepStrictEqual(ranges, [[10, 15], [10, 15], [15, 20], [15, 20], [20, 25], [20, 25]]);
+test('found chips get stronger after missions 10 and 19 (Unfinished Business: 2 and 5)', () => {
+    const ranges = (game, missions) => missions.map(n => [...Sim.chipBoostRange(auto9Data.games[game].chipSteps, n)]);
+    assert.deepStrictEqual(ranges('rogueCity', [1, 10, 11, 19, 20, 27]), [[10, 15], [10, 15], [15, 20], [15, 20], [20, 25], [20, 25]]);
+    assert.deepStrictEqual(ranges('unfinishedBusiness', [1, 2, 3, 5, 6, 11]), [[10, 15], [10, 15], [15, 20], [15, 20], [20, 25], [20, 25]]);
 });
 
 test('every board location and save level points at exactly one mission', () => {
-    const names = new Set(auto9Data.missions.map(m => m.mission));
-    for (const b of auto9Data.boards) for (const f of b.found) assert.ok(names.has(f.mission), `${b.id}: ${f.mission}`);
-    const levels = auto9Data.missions.flatMap(m => m.levels);
-    assert.strictEqual(new Set(levels).size, levels.length);
-    assert.ok(levels.includes('L19_INT_Sewers_ALL') && auto9Data.missions.find(m => m.levels.includes('L19_INT_Sewers_ALL')).mission === '20 - Downtown');
+    for (const game of games) {
+        const names = new Set(game.missions.map(m => m.mission));
+        for (const b of game.boards) for (const f of b.found) assert.ok(names.has(f.mission), `${game.name} ${b.id}: ${f.mission}`);
+        const levels = game.missions.flatMap(m => m.levels);
+        assert.strictEqual(new Set(levels).size, levels.length, game.name);
+    }
+    const rc = auto9Data.games.rogueCity.missions;
+    assert.strictEqual(rc.find(m => m.levels.includes('L19_INT_Sewers_ALL')).mission, '20 - Downtown');
 });
 
 test('a chip turned away from the power cuts off everything behind it', () => {
@@ -92,7 +97,7 @@ test('chip connectors turn clockwise with RotationOffset', () => {
 });
 
 test('every board is a consistent grid: unique cells, two-way traces, a power supply', () => {
-    for (const b of auto9Data.boards) {
+    for (const b of games.flatMap(g => g.boards)) {
         const cells = new Set(b.nodes.map(n => `${n.row},${n.col}`));
         assert.strictEqual(cells.size, b.nodes.length, `${b.id} has overlapping nodes`);
         assert.ok(b.nodes.some(n => n.type === 'Start'), `${b.id} has no power supply`);

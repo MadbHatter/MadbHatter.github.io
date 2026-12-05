@@ -411,6 +411,31 @@ body.dragging * {
     margin-top: 14px;
 }
 
+/* ---- "save of the other game" dialog ---- */
+
+#game-dialog {
+    max-width: min(560px, 100vw - 32px);
+    padding: 22px 18px 16px;
+    background: var(--bg-panel);
+    color: var(--fg);
+    overflow: visible; /* the pane title sits on the top border */
+}
+
+#game-dialog::backdrop {
+    background: rgb(0 0 0 / .55);
+}
+
+#game-dialog p {
+    margin: 0 0 14px;
+}
+
+.dialog-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
 #opt-status {
     margin: 10px 0 0;
     font-size: 13px;

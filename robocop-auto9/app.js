@@ -1,4 +1,4 @@
-// RoboCop: Rogue City Auto-9 board planner.
+// RoboCop: Rogue City Auto-9 board planner, for Rogue City and Unfinished Business.
 // Board data: data.js. Rules: sim.js. Save reading: save.js. Drawing: render.js.
 // Optimizer: optimize.js (integer program solved by HiGHS in vendor/), run in optimize-worker.js.
 
@@ -14,8 +14,11 @@ const SHAPE_NAMES = { Omni: 'Omni', TShape: 'T', LShape: 'L', PassThrough: 'stra
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
-const boards = new Map(auto9Data.boards.map(b => [b.id, b]));
 const perks = new Map(auto9Data.perks.map(p => [p.id, p]));
+const GAMES = Object.keys(auto9Data.games);
+const gameData = () => auto9Data.games[state.game];
+const boardsOf = (game) => new Map(auto9Data.games[game].boards.map(b => [b.id, b]));
+let boards = boardsOf(GAMES[0]); // the current game's boards; switchGame replaces it
 
 function el(type, props = {}, ...children) {
     const node = Object.assign(document.createElement(type), props);
@@ -42,32 +45,59 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 //   drops; the game never turns it, so neither does this planner.
 // placements: boardId -> [{ slot, chipId }]
 // save: what the last loaded save said, for "back to save"
-// optimize: stat weights (0-5), no-penalty switch, perks that must be powered per board
-const state = {
-    boardId: 'Tier2_Tutorial',
+// required: boardId -> perks the optimizer must power
+// These GAME_FIELDS belong to the game shown (state.game); the other game's wait in `stashed`.
+// gameChosen: the game was picked by hand, so a save of the other game asks before switching.
+// optimize: stat weights (0-5) and the no-penalty switch, shared by both games.
+const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'save', 'required'];
+const freshGame = (game) => ({
+    boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
     technology: 10,
     chips: [],
     placements: {},
     save: null,
-    optimize: { weights: Object.fromEntries(Auto9Sim.STATS.map(s => [s, 1])), noPenalty: false, required: {} },
+    required: {},
+});
+const state = {
+    game: GAMES[0],
+    gameChosen: false,
+    ...freshGame(GAMES[0]),
+    stashed: {},
+    optimize: { weights: Object.fromEntries(Auto9Sim.STATS.map(s => [s, 1])), noPenalty: false },
 };
 // openMissions: missions expanded on the missions tab
 // scrollToSave: the missions page still has to scroll to the save's mission
 const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true };
 
+// One game's fields from storage, checked against that game's boards.
+function readGame(saved, game) {
+    const out = freshGame(game);
+    const known = boardsOf(game);
+    if (known.has(saved.boardId)) out.boardId = saved.boardId;
+    if (Number.isInteger(saved.technology)) out.technology = saved.technology;
+    if (Array.isArray(saved.chips)) out.chips = saved.chips.filter(c => c && typeof c.id === 'string' && Auto9Sim.SHAPES[c.shape] && Number.isInteger(c.rotation) && Number.isFinite(c.boost));
+    if (saved.placements && typeof saved.placements === 'object') out.placements = saved.placements;
+    if (saved.save && typeof saved.save === 'object') out.save = saved.save;
+    if (saved.required && typeof saved.required === 'object') out.required = saved.required;
+    return out;
+}
+
 function load() {
     try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-        if (boards.has(saved.boardId)) state.boardId = saved.boardId;
-        if (Number.isInteger(saved.technology)) state.technology = saved.technology;
-        if (Array.isArray(saved.chips)) state.chips = saved.chips.filter(c => c && typeof c.id === 'string' && Auto9Sim.SHAPES[c.shape] && Number.isInteger(c.rotation) && Number.isFinite(c.boost));
-        if (saved.placements && typeof saved.placements === 'object') state.placements = saved.placements;
-        if (saved.save && typeof saved.save === 'object') state.save = saved.save;
+        // Storage from before game mode has no `game`: it all belonged to Rogue City, with the
+        // required perks under optimize.
+        if (GAMES.includes(saved.game)) state.game = saved.game;
+        state.gameChosen = saved.gameChosen === true;
+        boards = boardsOf(state.game);
+        Object.assign(state, readGame({ required: saved.optimize?.required, ...saved }, state.game));
+        for (const game of GAMES) {
+            if (game !== state.game && saved.stashed?.[game]) state.stashed[game] = readGame(saved.stashed[game], game);
+        }
         const o = saved.optimize;
         if (o && typeof o === 'object') {
             for (const s of Auto9Sim.STATS) if (Number.isInteger(o.weights?.[s]) && o.weights[s] >= 0 && o.weights[s] <= 5) state.optimize.weights[s] = o.weights[s];
             state.optimize.noPenalty = o.noPenalty === true;
-            if (o.required && typeof o.required === 'object') state.optimize.required = o.required;
         }
     } catch { /* corrupt or blocked storage: start fresh */ }
 }
@@ -220,20 +250,23 @@ function describe(n) {
 
 function renderBoardSelect() {
     const owned = new Set(state.save ? state.save.owned : []);
-    $('board').replaceChildren(...auto9Data.boards.map(b => el('option', { value: b.id, textContent: boardLabel(b) + (owned.has(b.id) ? '  ✓' : ''), selected: b.id === state.boardId })));
+    $('board').replaceChildren(...gameData().boards.map(b => el('option', { value: b.id, textContent: boardLabel(b) + (owned.has(b.id) ? '  ✓' : ''), selected: b.id === state.boardId })));
 }
 
-// Where the board is picked up: mission and area from the game files, plus a hint from guides.
+// Where the board comes from: owned from the start, or mission and area from the game files,
+// plus a hint from guides.
 function renderWhere() {
     const b = board();
     const places = (b.found || []).map(f => (f.place === f.mission.slice(5) ? `mission ${f.mission}` : `${f.place} (mission ${f.mission})`));
-    $('board-where').textContent = places.length
-        ? `Found in ${places.join(' or ')}.${b.hint ? ` ${b.hint}` : ''}`
-        : 'Not placed in any level of this game.';
+    const parts = [];
+    if (b.initial) parts.push('You have this board from the start of the game.');
+    if (places.length) parts.push(`Found in ${places.join(' or ')}.${b.hint ? ` ${b.hint}` : ''}`);
+    if (!parts.length) parts.push('Not placed in any level of this game.');
+    $('board-where').textContent = parts.join(' ');
 }
 
-// The mission a save was made in, from the level it names (interiors included).
-const saveMission = () => state.save && auto9Data.missions.find(m => m.levels.includes(state.save.level));
+// The mission a save resumes in, from the level it names (interiors included).
+const saveMission = () => state.save && gameData().missions.find(m => m.levels.includes(state.save.level));
 
 // Missions tab: boards, chip containers and quests per mission. Rebuilt on start, on a save
 // import and on Technology changes; which missions are expanded lives in ui.openMissions.
@@ -242,8 +275,8 @@ function renderMissions() {
     const here = saveMission();
     const number = (m) => Number(m.mission.slice(0, 2));
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-    $('mission-list').replaceChildren(...auto9Data.missions.map(m => {
-        const found = auto9Data.boards.filter(b => b.found.some(f => f.mission === m.mission));
+    $('mission-list').replaceChildren(...gameData().missions.map(m => {
+        const found = gameData().boards.filter(b => b.found.some(f => f.mission === m.mission));
         const containers = Object.entries(m.containers);
         const count = containers.reduce((a, [, n]) => a + n, 0);
         const main = m.quests.filter(q => q.category === 'Primary');
@@ -263,7 +296,7 @@ function renderMissions() {
                 ` ${b.found.filter(f => f.mission === m.mission).map(f => f.place).join(', ')}.${b.hint ? ` ${b.hint}` : ''}`))));
         }
         if (count) {
-            const [lo, hi] = Auto9Sim.chipBoostRange(number(m));
+            const [lo, hi] = Auto9Sim.chipBoostRange(gameData().chipSteps, number(m));
             const where = containers.map(([place, n]) => (n > 1 ? `${place} ×${n}` : place)).join(', ');
             body.append(el('p', { textContent: `${plural(count, 'OCP container')}: ${where}. Chips here: ${Auto9Sim.percent(lo, state.technology)}–${Auto9Sim.percent(hi, state.technology)}% at Technology ${state.technology}.` }));
         }
@@ -437,6 +470,7 @@ function dropChip(d) {
 
 document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea')) return;
+    if ($('game-dialog').open) return; // its own keys: Escape cancels
     if (e.key === '1' || e.key === '2') { tabs[+e.key - 1].click(); return; }
     if ($('planner').hidden) return; // the keys below act on the board
     const slot = ui.selected;
@@ -489,7 +523,7 @@ function buildWeights() {
     $('no-penalty').checked = state.optimize.noPenalty;
 }
 
-const requiredPerks = () => (state.optimize.required[state.boardId] || []).filter(id => board().nodes.some(n => n.perk === id));
+const requiredPerks = () => (state.required[state.boardId] || []).filter(id => board().nodes.some(n => n.perk === id));
 
 function renderOptimize() {
     const onBoard = [...new Set(board().nodes.filter(n => n.type === 'Perk').map(n => n.perk))];
@@ -499,7 +533,7 @@ function renderOptimize() {
         box.addEventListener('change', () => {
             const set = new Set(requiredPerks());
             if (box.checked) set.add(id); else set.delete(id);
-            state.optimize.required[state.boardId] = [...set];
+            state.required[state.boardId] = [...set];
             persist();
         });
         return el('label', { className: 'check' }, box, el('span', { textContent: perks.get(id).name }));
@@ -624,33 +658,90 @@ $('add-chip-form').addEventListener('submit', (e) => {
     render();
 });
 
+// ---- games ----
+
+const gameName = (game) => auto9Data.games[game].name;
+
+// Shows `game`, keeping the shown game's chips, boards and save for when it comes back.
+function switchGame(game) {
+    if (game === state.game) return;
+    stopOptimize();
+    opt.before = null;
+    state.stashed[state.game] = Object.fromEntries(GAME_FIELDS.map(f => [f, state[f]]));
+    Object.assign(state, state.stashed[game] || freshGame(game));
+    delete state.stashed[game];
+    state.game = game;
+    boards = boardsOf(game);
+    Object.assign(ui, { picked: null, selected: null, hover: null, scrollToSave: true });
+    ui.openMissions.clear();
+    if (saveMission()) ui.openMissions.add(saveMission().mission);
+    persist();
+    renderGameSelect();
+    renderBoardSelect();
+    $('technology').value = state.technology;
+    optimizeStatus('');
+    render();
+    renderMissions();
+    scrollToSaveMission();
+}
+
+function renderGameSelect() {
+    $('game').replaceChildren(...GAMES.map(g => el('option', { value: g, textContent: gameName(g), selected: g === state.game })));
+}
+
+$('game').addEventListener('change', (e) => {
+    state.gameChosen = true;
+    switchGame(e.target.value);
+});
+
+// Asks what to do with a save of the other game: 'switch', 'here' or 'cancel'.
+function askGame(saveGame, fileName) {
+    const dialog = $('game-dialog');
+    $('game-dialog-text').textContent = `${fileName} is a ${gameName(saveGame)} save, but the planner shows ${gameName(state.game)}, which you picked. Loading it here puts its chips into your ${gameName(state.game)} boards.`;
+    $('game-dialog-switch').textContent = `switch to ${gameName(saveGame)}`;
+    $('game-dialog-here').textContent = `load into ${gameName(state.game)}`;
+    dialog.returnValue = 'cancel';
+    dialog.showModal();
+    $('game-dialog-switch').focus();
+    return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+}
+
 // ---- save import ----
 
 async function importSave(file) {
     stopOptimize();
+    let s;
     try {
-        const s = await Auto9Save.load(new Uint8Array(await file.arrayBuffer()));
+        s = await Auto9Save.load(new Uint8Array(await file.arrayBuffer()));
         if (!Object.keys(s.boards).length) throw new Error('this save has no Auto-9 boards yet');
-        const known = Object.keys(s.boards).filter(id => boards.has(id));
-        state.chips = [...state.chips.filter(c => c.custom), ...s.chips];
-        for (const id of known) state.placements[id] = s.boards[id];
-        if (s.technology !== null) state.technology = s.technology;
-        if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
-        state.save = { name: file.name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
-        const here = saveMission();
-        if (here) ui.openMissions.add(here.mission);
-        ui.picked = ui.selected = null;
-        persist();
-        renderBoardSelect();
-        $('technology').value = state.technology;
-        render();
-        renderMissions();
-        ui.scrollToSave = true;
-        scrollToSaveMission();
-        toast(`Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}.`);
     } catch (err) {
         toast(`Couldn't read ${file.name}: ${err.message}`, true);
+        return;
     }
+    let switched = false;
+    if (s.game !== state.game) {
+        // Until a game is picked by hand the planner follows the saves; after that it asks.
+        const answer = state.gameChosen ? await askGame(s.game, file.name) : 'switch';
+        if (answer === 'cancel') return;
+        if (answer === 'switch') { switchGame(s.game); switched = true; }
+    }
+    const known = Object.keys(s.boards).filter(id => boards.has(id));
+    state.chips = [...state.chips.filter(c => c.custom), ...s.chips];
+    for (const id of known) state.placements[id] = s.boards[id];
+    if (s.technology !== null) state.technology = s.technology;
+    if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
+    state.save = { name: file.name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
+    const here = saveMission();
+    if (here) ui.openMissions.add(here.mission);
+    ui.picked = ui.selected = null;
+    persist();
+    renderBoardSelect();
+    $('technology').value = state.technology;
+    render();
+    renderMissions();
+    ui.scrollToSave = true;
+    scrollToSaveMission();
+    toast(`${switched ? `Switched to ${gameName(state.game)}. ` : ''}Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}.`);
 }
 
 $('load-save').addEventListener('click', () => $('save-file').click());
@@ -697,6 +788,7 @@ function openBoard(id) {
 
 load();
 buildWeights();
+renderGameSelect();
 renderBoardSelect();
 $('technology').value = state.technology;
 showTab();
