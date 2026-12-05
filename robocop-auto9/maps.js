@@ -1,7 +1,9 @@
 // Map viewer for the missions page: one floor image of a level with item and quest markers,
-// zoom (wheel, buttons, pinch, double click) and pan (drag). Knows nothing about the app; app.js
-// says what to show. Marker positions are fractions of the image (u right, v down), see
-// publish_site.py in the planner repo.
+// zoom (wheel, buttons, pinch, double click) and pan (drag). Hovering or focusing a marker shows
+// its tooltip; clicking pins it, with a button to mark the marker collected (C does the same for a
+// focused marker). Knows nothing about the app; app.js says what to show and keeps the marks.
+// Marker positions are fractions of the image (u right, v down), see publish_site.py in the
+// planner repo.
 
 const Auto9Map = (() => {
     // Marker kinds in legend order: [id, legend label, shown by default].
@@ -19,11 +21,16 @@ const Auto9Map = (() => {
         ['ammo', 'ammo', false],
         ['other', 'other loot', false],
     ];
+    // Bigger, glowing and drawn on top of the rest.
+    const IMPORTANT = new Set(['board', 'chips', 'skill']);
     const MAX_ZOOM = 8; // times the fitted size
+    // Draw order: unimportant kinds first, so the important ones end up on top.
+    const rank = (k) => (IMPORTANT.has(k) ? 100 : 0) - KINDS.findIndex(([id]) => id === k);
 
     // view: the clipping element; it gets the image, marker layer, zoom buttons and tooltip.
-    // describe(marker) -> { title, lines[] } for the tooltip.
-    function create(view, describe) {
+    // describe(marker) -> { title, lines[] } for the tooltip; collectable(marker) and
+    // collected(marker) -> bool; onCollect(marker, collected) when a mark changes.
+    function create(view, { describe, collectable, collected, onCollect }) {
         const inner = document.createElement('div');
         inner.className = 'map-inner';
         const img = document.createElement('img');
@@ -51,6 +58,7 @@ const Auto9Map = (() => {
 
         let floor = null; // { image, w, h, markers }
         let shown = [];   // markers on screen
+        let pinned = false; // the tooltip was opened by a click and stays until dismissed
         let scale = 1, x = 0, y = 0, minScale = 1;
 
         function apply() {
@@ -85,10 +93,22 @@ const Auto9Map = (() => {
             apply();
         }
 
-        // Shows `f` with the markers whose kind is in `kinds`; keeps the zoom when only the
-        // filter changes (same floor).
-        function show(f, kinds) {
+        // Shows `f` with the markers whose kind is in `kinds`, without collected ones if
+        // `hideCollected`. The zoom stays when only the filter changes (same floor); with `keepView`
+        // (another floor of the same level) the view stays on the same world spot at the same world
+        // scale; otherwise the map is fitted.
+        function show(f, kinds, keepView = false, hideCollected = false) {
             const same = f === floor;
+            // World point at the view's center and world units per screen pixel, before the switch.
+            let spot = null;
+            if (!same && keepView && floor) {
+                const [x0, y0, across] = floor.world, perPx = across / floor.w;
+                spot = {
+                    x: x0 + (view.clientWidth / 2 - x) / scale * perPx,
+                    y: y0 + (view.clientHeight / 2 - y) / scale * perPx,
+                    perScreenPx: perPx / scale,
+                };
+            }
             floor = f;
             hideTip();
             if (!same) {
@@ -98,26 +118,45 @@ const Auto9Map = (() => {
                 inner.style.width = `${f.w}px`;
                 inner.style.height = `${f.h}px`;
             }
-            shown = f.markers.filter(m => kinds.has(m.k));
+            shown = f.markers.filter(m => kinds.has(m.k) && !(hideCollected && collected(m))).sort((a, b) => rank(a.k) - rank(b.k));
             layer.replaceChildren(...shown.map((m, i) => {
                 const b = document.createElement('button');
                 b.type = 'button';
-                b.className = `mk mk-${m.k}${m.h ? ' later' : ''}`;
+                b.className = `mk mk-${m.k}${IMPORTANT.has(m.k) ? ' key' : ''}${m.h ? ' later' : ''}${collected(m) ? ' done' : ''}`;
                 b.style.left = `${m.u * 100}%`;
                 b.style.top = `${m.v * 100}%`;
                 b.dataset.i = i;
                 b.setAttribute('aria-label', describe(m).title);
                 return b;
             }));
-            if (!same) fit();
+            if (spot) {
+                const [x0, y0, across] = f.world, perPx = across / f.w;
+                minScale = Math.min(view.clientWidth / f.w, view.clientHeight / f.h);
+                scale = Math.min(minScale * MAX_ZOOM, Math.max(minScale, perPx / spot.perScreenPx));
+                x = view.clientWidth / 2 - (spot.x - x0) / perPx * scale;
+                y = view.clientHeight / 2 - (spot.y - y0) / perPx * scale;
+                clamp();
+                apply();
+            } else if (!same) fit();
         }
 
-        function showTip(button) {
+        function showTip(button, pin) {
             const m = shown[button.dataset.i];
             const { title, lines } = describe(m);
             const t = document.createElement('strong');
             t.textContent = title;
             tip.replaceChildren(t, ...lines.map(line => Object.assign(document.createElement('div'), { textContent: line })));
+            if (collected(m)) tip.append(Object.assign(document.createElement('div'), { className: 'done', textContent: 'Collected.' }));
+            if (pin && collectable(m)) {
+                const act = document.createElement('button');
+                act.type = 'button';
+                act.className = 'btn small';
+                act.textContent = collected(m) ? 'not collected' : 'mark collected';
+                act.addEventListener('click', () => { hideTip(); onCollect(m, !collected(m)); });
+                tip.append(act);
+            }
+            pinned = pin;
+            tip.classList.toggle('pinned', pin);
             tip.hidden = false;
             const v = view.getBoundingClientRect(), r = button.getBoundingClientRect();
             const left = Math.min(r.left - v.left + r.width / 2 + 10, v.width - tip.offsetWidth - 6);
@@ -125,19 +164,25 @@ const Auto9Map = (() => {
             tip.style.left = `${Math.max(6, left)}px`;
             tip.style.top = `${top + tip.offsetHeight > v.height - 6 ? top - tip.offsetHeight - 20 : top}px`;
         }
-        function hideTip() { tip.hidden = true; }
+        function hideTip() {
+            tip.hidden = true;
+            pinned = false;
+        }
+        const isMarker = (target) => target.dataset?.i !== undefined && target.parentNode === layer;
 
-        layer.addEventListener('pointerover', (e) => { if (e.target.dataset.i !== undefined && e.pointerType === 'mouse') showTip(e.target); });
-        layer.addEventListener('pointerout', (e) => { if (e.target.dataset.i !== undefined && e.pointerType === 'mouse') hideTip(); });
-        layer.addEventListener('focusin', (e) => { if (e.target.dataset.i !== undefined) showTip(e.target); });
-        layer.addEventListener('focusout', hideTip);
-        layer.addEventListener('click', (e) => { if (e.target.dataset.i !== undefined) showTip(e.target); });
+        layer.addEventListener('pointerover', (e) => { if (isMarker(e.target) && e.pointerType === 'mouse' && !pinned) showTip(e.target, false); });
+        layer.addEventListener('pointerout', (e) => { if (isMarker(e.target) && e.pointerType === 'mouse' && !pinned) hideTip(); });
+        layer.addEventListener('focusin', (e) => { if (isMarker(e.target) && !pinned) showTip(e.target, false); });
+        layer.addEventListener('focusout', () => { if (!pinned) hideTip(); });
+        layer.addEventListener('click', (e) => { if (isMarker(e.target)) showTip(e.target, true); });
+        // A click on the map itself dismisses a pinned tooltip.
+        view.addEventListener('click', (e) => { if (!isMarker(e.target) && !e.target.closest('.map-tip, .map-zoom')) hideTip(); });
 
         // Drag to pan, two fingers to pinch. A press that moves less than 4 px stays a click.
         const pointers = new Map();
         let pinch = null, moved = false;
         view.addEventListener('pointerdown', (e) => {
-            if (e.target.closest('.map-zoom') || !floor) return;
+            if (e.target.closest('.map-zoom, .map-tip') || !floor) return;
             pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
             moved = false;
             if (pointers.size === 2) {
@@ -181,7 +226,7 @@ const Auto9Map = (() => {
             zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
         }, { passive: false });
         view.addEventListener('dblclick', (e) => {
-            if (e.target.dataset.i !== undefined) return;
+            if (isMarker(e.target)) return;
             const r = view.getBoundingClientRect();
             zoomBy(2, e.clientX - r.left, e.clientY - r.top);
         });
@@ -189,7 +234,11 @@ const Auto9Map = (() => {
             if (e.key === '+' || e.key === '=') zoomBy(1.6);
             else if (e.key === '-') zoomBy(1 / 1.6);
             else if (e.key === 'Escape') hideTip();
-            else return;
+            else if ((e.key === 'c' || e.key === 'C') && isMarker(e.target) && collectable(shown[e.target.dataset.i])) {
+                const m = shown[e.target.dataset.i];
+                hideTip();
+                onCollect(m, !collected(m));
+            } else return;
             e.preventDefault();
         });
         new ResizeObserver(() => { if (floor) { minScale = Math.min(view.clientWidth / floor.w, view.clientHeight / floor.h); zoomBy(1); } }).observe(view);

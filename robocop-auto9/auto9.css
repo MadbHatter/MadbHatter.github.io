@@ -387,6 +387,19 @@ body.dragging * {
     color: var(--fg-muted);
 }
 
+.map-tip .done {
+    color: var(--accent);
+}
+
+/* A clicked marker's tooltip stays and takes clicks, for its "mark collected" button. */
+.map-tip.pinned {
+    pointer-events: auto;
+}
+
+.map-tip .btn {
+    margin-top: 6px;
+}
+
 /* A marker: a dot of its kind's color; quest targets are diamonds, boards squares. */
 .mk {
     --c: var(--fg-muted);
@@ -415,9 +428,25 @@ body.dragging * {
     opacity: .55;
 }
 
+/* Boards, chip containers and training disks: bigger, ringed and glowing. */
+.map-markers .mk.key {
+    width: 19px;
+    height: 19px;
+    border-width: 3px;
+    box-shadow: 0 0 0 2px var(--c), 0 0 14px 4px color-mix(in srgb, var(--c) 70%, transparent);
+}
+
+/* Collected: a hollow outline in its kind's color. */
+.map-markers .mk.done {
+    background: transparent;
+    border-color: var(--c);
+    box-shadow: none;
+    opacity: .7;
+}
+
 .mk-objective { --c: var(--accent-2); border-radius: 2px; rotate: 45deg; }
 .mk-board { --c: var(--warn); border-radius: 2px; width: 15px; height: 15px; }
-.mk-chips { --c: var(--accent); }
+.mk-chips { --c: #f4fff9; } /* white: the theme's green would blend into the map lines */
 .mk-skill { --c: #c792ea; }
 .mk-safe { --c: #b8c4d0; border-radius: 2px; }
 .mk-stash { --c: #ff9e64; }
@@ -438,6 +467,23 @@ body.dragging * {
 .map-legend .check {
     margin: 0;
     font-size: 13px;
+}
+
+.map-legend .count {
+    margin-left: 4px;
+    color: var(--fg-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.map-legend .legend-head {
+    width: 100%;
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 12px;
+}
+
+.map-legend .hide-collected {
+    width: 100%;
 }
 
 .map-legend .check.none {
@@ -654,4 +700,9 @@ body.dragging * {
 .help p {
     margin: 0 0 8px;
     font-size: 14px;
+}
+
+/* The save folder paths have no spaces; on phones they must break anywhere or widen the page. */
+.help code {
+    overflow-wrap: anywhere;
 }
