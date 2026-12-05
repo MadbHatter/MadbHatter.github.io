@@ -30,8 +30,9 @@ const Auto9Map = (() => {
     // view: the clipping element; it gets the image, marker layer, zoom buttons and tooltip.
     // describe(marker) -> { title, lines[] } for the tooltip; collectable(marker) and
     // collected(marker) -> bool; onCollect(marker, collected) when a mark changes; onLock(locked)
-    // when the "keep me centered" button turns on or off.
-    function create(view, { describe, collectable, collected, onCollect, onLock }) {
+    // when the "keep me centered" button turns on or off; actions(marker) -> [{ label, run }],
+    // more buttons for a pinned tooltip.
+    function create(view, { describe, collectable, collected, onCollect, onLock, actions = () => [] }) {
         const inner = document.createElement('div');
         inner.className = 'map-inner';
         const img = document.createElement('img');
@@ -172,13 +173,24 @@ const Auto9Map = (() => {
             t.textContent = title;
             tip.replaceChildren(t, ...lines.map(line => Object.assign(document.createElement('div'), { textContent: line })));
             if (collected(m)) tip.append(Object.assign(document.createElement('div'), { className: 'done', textContent: 'Collected.' }));
-            if (pin && collectable(m)) {
-                const act = document.createElement('button');
-                act.type = 'button';
-                act.className = 'btn small';
-                act.textContent = collected(m) ? 'not collected' : 'mark collected';
-                act.addEventListener('click', () => { hideTip(); onCollect(m, !collected(m)); });
-                tip.append(act);
+            if (pin) {
+                const button = (label, run) => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'btn small';
+                    b.textContent = label;
+                    b.addEventListener('click', () => { hideTip(); run(); });
+                    return b;
+                };
+                const buttons = [
+                    ...(collectable(m) ? [button(collected(m) ? 'not collected' : 'mark collected', () => onCollect(m, !collected(m)))] : []),
+                    ...actions(m).map(({ label, run }) => button(label, run)),
+                ];
+                if (buttons.length) {
+                    const row = Object.assign(document.createElement('div'), { className: 'tip-actions' });
+                    row.append(...buttons);
+                    tip.append(row);
+                }
             }
             pinned = pin;
             tip.classList.toggle('pinned', pin);
