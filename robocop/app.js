@@ -377,7 +377,7 @@ function renderMissions() {
             ...(m === here ? [el('span', { className: 'here', textContent: 'your save' })] : []),
             ...(tags.length ? [el('span', { className: 'tags', textContent: tags.join(' · ') })] : []));
         const past = here && number(m) < number(here);
-        const details = el('details', { className: `mission${m === here ? ' current' : ''}${past ? ' past' : ''}`, open: ui.openMissions.has(m.mission) }, head, body);
+        const details = el('details', { className: `mission fold${m === here ? ' current' : ''}${past ? ' past' : ''}`, open: ui.openMissions.has(m.mission) }, head, body);
         details.addEventListener('toggle', () => { if (details.open) ui.openMissions.add(m.mission); else ui.openMissions.delete(m.mission); });
         return el('li', {}, details);
     }));

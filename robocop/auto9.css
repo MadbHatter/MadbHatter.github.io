@@ -43,18 +43,10 @@ input[type="number"] {
     font-size: 14px;
 }
 
-.data-error {
-    color: var(--danger);
-}
-
-.hint,
-.sub {
-    color: var(--fg-muted);
-    font-size: 13px;
-}
-
 .sub {
     margin: 18px 0 6px;
+    color: var(--fg-muted);
+    font-size: 13px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: .04em;
@@ -123,8 +115,7 @@ input[type="number"] {
     font-size: 14px;
 }
 
-.add-chip summary {
-    cursor: pointer;
+.add-chip > summary {
     color: var(--fg-muted);
 }
 
@@ -134,14 +125,10 @@ input[type="number"] {
     margin-top: 8px;
 }
 
-.field {
-    display: grid;
-    gap: 4px;
-}
-
-.field .label {
-    color: var(--fg-muted);
-    font-size: 13px;
+/* Fields sit in grids and columns here, which space them. */
+.add-chip .field,
+.stats .field {
+    margin-bottom: 0;
 }
 
 /* ---- board ---- */
@@ -264,35 +251,6 @@ body.dragging * {
 
 .tech input {
     width: 6em;
-}
-
-/* ---- tabs (as on the Stellaris page) ---- */
-
-.tabs {
-    display: flex;
-    gap: 4px;
-}
-
-.tab {
-    padding: 4px 10px;
-    border: 1px solid transparent;
-    border-radius: var(--radius);
-    color: var(--fg-muted);
-    text-decoration: none;
-}
-
-.tab:hover {
-    color: var(--accent);
-}
-
-.tab[aria-selected="true"] {
-    border-color: var(--accent);
-    background: var(--selection);
-    color: var(--accent);
-}
-
-.panel[hidden] {
-    display: none;
 }
 
 /* Chips | board | optimize, and across the whole width below them the Auto-9 pane
@@ -663,10 +621,6 @@ body.dragging * {
     margin: 0;
 }
 
-.live-help summary {
-    cursor: pointer;
-}
-
 .live-help ol {
     margin: 6px 0;
     padding-left: 20px;
@@ -697,22 +651,11 @@ body.dragging * {
     align-items: baseline;
     gap: 0 8px;
     padding: 7px 0;
-    cursor: pointer;
-    list-style: none;
 }
 
-.mission summary::-webkit-details-marker {
-    display: none;
-}
-
-.mission summary::before {
-    content: '▸';
-    width: 1ch;
+.mission > summary::before {
+    margin-right: 0;
     color: var(--fg-muted);
-}
-
-.mission[open] summary::before {
-    content: '▾';
 }
 
 .mission summary:hover .title {
@@ -800,18 +743,9 @@ body.dragging * {
     font-variant-numeric: tabular-nums;
 }
 
+/* Checkboxes here come in lists (legend, perks, options): tighter than base.css's. */
 .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 6px;
-    color: var(--fg-muted);
-    font-size: 14px;
-    cursor: pointer;
-}
-
-.check input {
-    accent-color: var(--accent);
+    margin: 0 0 6px;
 }
 
 .opt-bar {
@@ -931,28 +865,6 @@ body.dragging * {
 
 .help {
     margin-bottom: 26px; /* room for the titles of the panes below */
-}
-
-/* Collapsible from its title on the border; closed, only the title's strip is left. */
-.help > summary {
-    cursor: pointer;
-    list-style: none;
-}
-
-.help > summary::-webkit-details-marker {
-    display: none;
-}
-
-.help > summary::before {
-    content: "▾ ";
-}
-
-.help:not([open]) > summary::before {
-    content: "▸ ";
-}
-
-.help:not([open]) {
-    padding-bottom: 4px;
 }
 
 .help p {

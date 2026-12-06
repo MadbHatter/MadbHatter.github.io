@@ -37,11 +37,11 @@
     }
     </script>
     <script src="../assets/crumbs.js" defer></script>
-    <link href="../assets/base.css" rel="stylesheet">
+    <link href="../assets/base.css?v=2" rel="stylesheet">
     <!-- ?v= makes browsers fetch matching copies of this app's files after an update (GitHub Pages
          lets each file be cached for 10 minutes on its own). Raise it with every change to them;
          app.js passes it on to the optimizer worker. -->
-    <link href="auto9.css?v=41" rel="stylesheet">
+    <link href="auto9.css?v=42" rel="stylesheet">
 </head>
 
 <body>
@@ -69,14 +69,14 @@
 
         <p class="data-error" id="error" role="alert" hidden></p>
 
-        <details class="pane help" id="help" open>
+        <details class="pane help fold" id="help" open>
             <summary class="pane-title">where is my save? · live game</summary>
             <p>On PC (Steam), Rogue City saves are in <code>%LOCALAPPDATA%\RoboCop\Saved\SaveGames</code> and
                 Unfinished Business saves in <code>%LOCALAPPDATA%\RoboCopUnfinishedBusiness\Saved\SaveGames</code>. Paste
                 that into the file dialog's address bar and pick your newest save (autosaves count). The planner switches
                 to the save's game, and keeps chips and boards of each game apart. The file is read in your browser and
                 never uploaded. You can also drop a <code>.sav</code> file anywhere on this page.</p>
-            <details class="live-help">
+            <details class="live-help fold">
                 <summary>no save needed: live game, with a small game mod</summary>
                 <p>While you play, the planner takes your boards, chips and Technology straight from the game, and the
                     mission map shows where you are, follows you to your area and floor, marks items collected as you
@@ -111,7 +111,7 @@
                     <h1 class="pane-title">chips</h1>
                     <p class="hint" id="inventory-hint">Pick a chip, then click a slot on the board.</p>
                     <div class="chip-grid" id="chips" role="listbox" aria-label="Chips not on this board"></div>
-                    <details class="add-chip">
+                    <details class="add-chip fold">
                         <summary>add a chip by hand</summary>
                         <form id="add-chip-form">
                             <label class="field">
@@ -256,13 +256,13 @@
         </form>
     </dialog>
 
-    <script src="data.js?v=41"></script>
-    <script src="sim.js?v=41"></script>
-    <script src="save.js?v=41"></script>
-    <script src="render.js?v=41"></script>
-    <script src="maps.js?v=41"></script>
-    <script src="live.js?v=41"></script>
-    <script src="app.js?v=41"></script>
+    <script src="data.js?v=42"></script>
+    <script src="sim.js?v=42"></script>
+    <script src="save.js?v=42"></script>
+    <script src="render.js?v=42"></script>
+    <script src="maps.js?v=42"></script>
+    <script src="live.js?v=42"></script>
+    <script src="app.js?v=42"></script>
 </body>
 
 </html>

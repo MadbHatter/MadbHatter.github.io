@@ -200,6 +200,108 @@ kbd {
     color: var(--fg-muted);
 }
 
+/* ---- components shared by the tool pages ---- */
+
+/* Tabs (the URL hash picks one) and their panels. */
+.tabs {
+    display: flex;
+    gap: 4px;
+}
+
+.tab {
+    padding: 4px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    color: var(--fg-muted);
+    text-decoration: none;
+}
+
+.tab:hover {
+    color: var(--accent);
+}
+
+.tab[aria-selected="true"] {
+    border-color: var(--accent);
+    background: var(--selection);
+    color: var(--accent);
+}
+
+.panel[hidden] {
+    display: none;
+}
+
+.hint {
+    margin: 8px 0 16px;
+    color: var(--fg-dim);
+    font-size: 13px;
+}
+
+/* A labelled input: <label class="field"><span class="label">…</span><input></label>. */
+.field {
+    display: block;
+    margin-bottom: 14px;
+}
+
+.field .label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--fg-muted);
+    font-size: 13px;
+}
+
+.field .label::before {
+    content: "> ";
+    color: var(--accent);
+}
+
+.check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 16px;
+    color: var(--fg-muted);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.check input {
+    accent-color: var(--accent);
+}
+
+.data-error {
+    margin: 0 0 16px;
+    padding: 8px 10px;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+    color: var(--danger);
+    font-size: 13px;
+    white-space: pre-line;
+}
+
+/* Collapsible: <details class="fold"> shows [+] / [-] before its summary; a collapsed pane
+   shrinks to the strip of its title. */
+.fold > summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+    display: none;
+}
+
+.fold > summary::before {
+    content: "[+]";
+    margin-right: 1ch;
+}
+
+.fold[open] > summary::before {
+    content: "[-]";
+}
+
+.pane.fold:not([open]) {
+    padding: 10px 16px 6px;
+}
+
 .statusbar {
     display: flex;
     flex-wrap: wrap;
