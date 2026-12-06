@@ -128,13 +128,33 @@ const Auto9Sim = (() => {
         return mission > steps[1] ? [20, 25] : mission > steps[0] ? [15, 20] : [10, 15];
     }
 
+    // The boosts merging three chips can give, as [boost, chance] sorted by boost (the merge
+    // board's MergeChips + SetChipProperties): avg = ⌊sum / 3⌋; a roll avg + 2…5 of 30 or more
+    // makes the floor 30, else the floor is a fresh avg + 2…5; the boost is then a roll from the
+    // floor up to `cap` (the story's chip cap: 15, 20 or 25), or the floor when that's above the
+    // cap. The new chip's shape and rotation are random, whatever went in.
+    function mergeOutcomes(boosts, cap) {
+        const avg = Math.floor(boosts.reduce((a, b) => a + b, 0) / 3);
+        const chance = new Map();
+        const add = (boost, p) => chance.set(boost, (chance.get(boost) || 0) + p);
+        const fromFloor = (floor, p) => {
+            if (floor >= cap) return add(floor, p);
+            for (let b = floor; b <= cap; b++) add(b, p / (cap - floor + 1));
+        };
+        for (let first = 2; first <= 5; first++) {
+            if (avg + first >= 30) fromFloor(30, 1 / 4);
+            else for (let second = 2; second <= 5; second++) fromFloor(avg + second, 1 / 16);
+        }
+        return [...chance].sort((a, b) => a[0] - b[0]);
+    }
+
     // Each stat's percent as the game's Auto-9 panel shows it, for a simulate() result.
     function stats(result, technology) {
         const pen = penaltyPoints(result);
         return Object.fromEntries(STATS.map(s => [s, percent(result.boosts[s], technology) - pen]));
     }
 
-    return { DIRS, OPPOSITE, STATS, SHAPES, connectors, neighbor, simulate, percent, penaltyPoints, stats, chipBoostRange };
+    return { DIRS, OPPOSITE, STATS, SHAPES, connectors, neighbor, simulate, percent, penaltyPoints, stats, chipBoostRange, mergeOutcomes };
 })();
 
 if (typeof module !== 'undefined') module.exports = Auto9Sim;

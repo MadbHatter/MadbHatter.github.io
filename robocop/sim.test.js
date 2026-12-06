@@ -43,6 +43,21 @@ test('found chips get stronger after missions 10 and 19 (Unfinished Business: 2 
     assert.deepStrictEqual(ranges('unfinishedBusiness', [1, 2, 3, 5, 6, 11]), [[10, 15], [10, 15], [15, 20], [15, 20], [20, 25], [20, 25]]);
 });
 
+test('merging three chips: average + 2…5 as the floor, a roll up to the story cap, 30 at most', () => {
+    const chances = (boosts, cap) => Object.fromEntries(Sim.mergeOutcomes(boosts, cap).map(([b, p]) => [b, Math.round(p * 1e6) / 1e6]));
+    // Weak chips late in the story: a floor of 12…15, then anything up to 25.
+    const weak = Sim.mergeOutcomes([10, 10, 11], 25);
+    assert.deepStrictEqual([weak[0][0], weak.at(-1)[0]], [12, 25]);
+    assert.ok(Math.abs(weak[0][1] - 1 / 4 / 14) < 1e-12);
+    // Above the cap the floor is the result: ⌊41 / 3⌋ = 13, + 2…5.
+    assert.deepStrictEqual(chances([14, 14, 13], 15), { 15: 0.25, 16: 0.25, 17: 0.25, 18: 0.25 });
+    // 25 + 5 hits 30 on the first roll; otherwise a fresh 27…30.
+    assert.deepStrictEqual(chances([25, 25, 25], 25), { 27: 0.1875, 28: 0.1875, 29: 0.1875, 30: 0.4375 });
+    for (const [boosts, cap] of [[[10, 10, 11], 25], [[12, 18, 20], 20], [[28, 29, 30], 15]]) {
+        assert.ok(Math.abs(Sim.mergeOutcomes(boosts, cap).reduce((a, [, p]) => a + p, 0) - 1) < 1e-12);
+    }
+});
+
 test('every board location and save level points at exactly one mission', () => {
     for (const game of games) {
         const names = new Set(game.missions.map(m => m.mission));
