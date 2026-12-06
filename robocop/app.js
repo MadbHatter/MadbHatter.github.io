@@ -924,31 +924,32 @@ function mergeCap() {
     return { cap: Auto9Sim.chipBoostRange(gameData().chipSteps, Number(m.mission.slice(0, 2)))[1], known: true };
 }
 
-// Spare chips (yours, on none of your boards, plans included) in threes, strongest first: a
-// merge's result follows the average, so close boosts merge best.
+// Spare chips (yours, on none of your boards, plans included) worth merging, as planned by
+// Auto9Sim.planMerges; the rest are better kept.
 let lastMerges = null;
 function renderMerges() {
     const onBoards = new Set(Object.values(state.placements).flat().map(p => p.chipId));
-    const spare = state.chips.filter(c => !c.custom && !onBoards.has(c.id)).sort((a, b) => b.boost - a.boost);
+    const spare = state.chips.filter(c => !c.custom && !onBoards.has(c.id));
     const { cap, known } = mergeCap();
     const key = JSON.stringify([spare.map(c => [c.id, c.boost, c.shape, c.rotation]), cap, known, state.technology]);
     if (key === lastMerges) return;
     lastMerges = key;
     const pct = (boost) => Auto9Sim.percent(boost, state.technology);
-    const groups = [];
-    for (let i = 0; i + 3 <= spare.length; i += 3) groups.push(spare.slice(i, i + 3));
-    const left = spare.length % 3;
+    const groups = Auto9Sim.planMerges(spare.map(c => c.boost), cap).map(three => three.map(i => spare[i]).sort((a, b) => b.boost - a.boost));
+    const merged = new Set(groups.flat());
+    const kept = spare.filter(c => !merged.has(c)).sort((a, b) => b.boost - a.boost);
+    const rule = `A merge turns three chips into one with a random shape; its % follows the three's average, up to the story's cap of ${pct(cap)}%${known ? '' : ' (late game assumed: load a save or go live for yours)'}, so it's only suggested when it should beat the best of the three.`;
+    const keptNote = kept.length ? ` Better kept: ${kept.map(c => `${pct(c.boost)}%`).join(', ')}.` : '';
     $('merge-note').textContent = spare.length < 3
         ? `Merging takes three spare chips (on none of your boards, plans included); you have ${spare.length}.`
-        : `${spare.length} spare chips (on none of your boards, plans included)${left ? `, ${left} left over` : ''}. A merge gives one chip with a random shape; its % follows the three's average, up to the story's cap of ${pct(cap)}%${known ? '' : ' (late game assumed: load a save or go live for yours)'}.`;
+        : `${spare.length} spare chips (on none of your boards, plans included): ${groups.length ? `${groups.length} merge${groups.length === 1 ? '' : 's'} worth it` : 'no merge is worth it'}. ${rule}${keptNote}`;
     $('merges').replaceChildren(...groups.map(three => {
         const outcomes = Auto9Sim.mergeOutcomes(three.map(c => c.boost), cap);
         const best = three[0].boost;
         const mean = outcomes.reduce((a, [b, p]) => a + p * pct(b), 0);
         const better = outcomes.reduce((a, [b, p]) => a + (b > best ? p : 0), 0);
         const lo = pct(outcomes[0][0]), hi = pct(outcomes.at(-1)[0]);
-        const verdict = better > 0.999 ? 'always beats the best of the three'
-            : better < 0.001 ? 'never beats the best of the three' : `beats the best of the three ${Math.round(better * 100)}% of the time`;
+        const verdict = better > 0.999 ? 'always beats the best of the three' : `beats the best of the three ${Math.round(better * 100)}% of the time`;
         return el('li', { title: three.map(c => `${SHAPE_NAMES[c.shape]} chip, ${pct(c.boost)}%`).join('\n') },
             ...three.map(c => chipCanvas(c, 56)),
             el('span', { className: 'merge-result' },
