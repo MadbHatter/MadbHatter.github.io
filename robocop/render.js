@@ -145,7 +145,8 @@ const Auto9Render = (() => {
 
     // chips: slot -> { shape, rotation, boost, tier }; result: Auto9Sim.simulate output.
     // target: { node, ok } = where a dragged chip would land; outlined green if it can go there, else red.
-    function drawBoard(ctx, board, geo, chips, result, { technology = 10, selected = null, hover = null, target = null } = {}) {
+    // changed: slot nodes whose chip differs from the game's layout; outlined dashed in the perk yellow.
+    function drawBoard(ctx, board, geo, chips, result, { technology = 10, selected = null, hover = null, target = null, changed = [] } = {}) {
         const { cell, pad, width, height } = geo;
         ctx.fillStyle = C.bg;
         ctx.fillRect(0, 0, width, height);
@@ -201,6 +202,15 @@ const Auto9Render = (() => {
                 }
             }
         }
+
+        ctx.strokeStyle = C.perk;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        for (const n of changed) {
+            const [cx, cy] = center(n);
+            ctx.strokeRect(cx - cell / 2 + 5, cy - cell / 2 + 5, cell - 10, cell - 10);
+        }
+        ctx.setLineDash([]);
 
         for (const [n, alpha] of [[hover, 0.35], [selected, 1]]) {
             if (!n) continue;

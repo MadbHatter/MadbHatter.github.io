@@ -159,11 +159,18 @@ function setPlacements(list) {
 const layoutKey = (list) => (list || []).map(p => `${p.slot}:${p.chipId}`).sort().join(',');
 
 // Slots where `a` and `b` hold different chips (or one of them none).
-function layoutChanges(a, b) {
+function changedSlots(a, b) {
     const chips = (list) => new Map((list || []).map(p => [p.slot, p.chipId]));
     const x = chips(a), y = chips(b);
-    return new Set([...x.keys(), ...y.keys()].filter(slot => x.get(slot) !== y.get(slot))).size;
+    return new Set([...x.keys(), ...y.keys()].filter(slot => x.get(slot) !== y.get(slot)));
 }
+
+// The layout the game (or the last save) has on the board shown, or null.
+const gameLayout = () => (state.save && state.save.boards[state.boardId]) || null;
+const sourceName = () => (state.save && state.save.name === 'the running game' ? 'game' : 'save');
+
+// Slots of a planned board to change in the game, outlined on the board.
+const toChange = () => (state.planned[state.boardId] && gameLayout() ? changedSlots(placements(), gameLayout()) : new Set());
 
 // ---- board drawing ----
 
@@ -192,6 +199,7 @@ function drawBoard() {
         selected: dragging ? null : node(ui.selected),
         hover: dragging ? null : node(ui.hover),
         target: over ? { node: over, ok: over.type === 'Stat' } : null,
+        changed: [...toChange()].map(node),
     });
 }
 
@@ -278,8 +286,11 @@ function describe(n) {
     switch (n.type) {
         case 'Stat': {
             const chip = placedChips().get(n.index);
-            if (!chip) return `Empty ${STAT_NAMES[n.stat].toLowerCase()} slot.`;
-            return `${STAT_NAMES[n.stat]}: ${SHAPE_NAMES[chip.shape]} chip, +${Auto9Sim.percent(chip.boost, state.technology)}%, ${on}.`;
+            const here = chip ? `${STAT_NAMES[n.stat]}: ${SHAPE_NAMES[chip.shape]} chip, +${Auto9Sim.percent(chip.boost, state.technology)}%, ${on}.` : `Empty ${STAT_NAMES[n.stat].toLowerCase()} slot.`;
+            if (!toChange().has(n.index)) return here;
+            const id = (gameLayout().find(p => p.slot === n.index) || {}).chipId;
+            const was = id && chipById(id);
+            return `${here} In the ${sourceName()}: ${!id ? 'empty' : was ? `${SHAPE_NAMES[was.shape]} chip, +${Auto9Sim.percent(was.boost, state.technology)}%` : 'a chip you no longer have'}.`;
         }
         case 'Perk': return `${perks.get(n.perk).name} (${on}): ${perks.get(n.perk).description}`;
         case 'Penalty': return `Penalty −${Math.round(n.penalty * 100)}%, ${on}.`;
@@ -673,15 +684,15 @@ function render() {
     const hasChip = sel && placedChips().has(sel.index);
     $('selection').textContent = describe(sel);
     $('remove').disabled = !hasChip;
-    const game = state.save && state.save.boards[state.boardId];
-    const source = state.save && state.save.name === 'the running game' ? 'game' : 'save';
+    const game = gameLayout();
+    const source = sourceName();
     $('revert').hidden = !game;
     $('revert').textContent = `back to ${source}`;
     $('plan-status').hidden = !game;
     if (game) {
-        const changes = layoutChanges(placements(), game);
+        const changes = toChange().size;
         $('plan-status').textContent = !state.planned[state.boardId] ? `as in the ${source}`
-            : changes ? `your plan · ${changes === 1 ? '1 slot differs' : `${changes} slots differ`} from the ${source}` : `your plan · same as the ${source}`;
+            : changes ? `your plan · ${changes === 1 ? '1 slot differs' : `${changes} slots differ`} from the ${source} (outlined)` : `your plan · same as the ${source}`;
     }
 }
 
@@ -888,6 +899,51 @@ function renderOptimize() {
     }));
     $('optimize').textContent = opt.busy ? 'stop' : 'optimize';
     $('undo-optimize').hidden = !(opt.before && opt.before.boardId === state.boardId) || opt.busy;
+    renderMerges();
+}
+
+// The highest boost a merge can roll now (see Auto9Sim.mergeOutcomes) and whether the story
+// progress behind it is known. Unfinished Business's merge board checks Rogue City's police
+// station objectives, which that game doesn't have, so its merges keep the first cap.
+function mergeCap() {
+    if (state.game === 'unfinishedBusiness') return { cap: 15, known: true };
+    const m = saveMission();
+    if (!m) return { cap: 25, known: false };
+    return { cap: Auto9Sim.chipBoostRange(gameData().chipSteps, Number(m.mission.slice(0, 2)))[1], known: true };
+}
+
+// Spare chips (yours, on none of your boards, plans included) in threes, strongest first: a
+// merge's result follows the average, so close boosts merge best.
+let lastMerges = null;
+function renderMerges() {
+    const onBoards = new Set(Object.values(state.placements).flat().map(p => p.chipId));
+    const spare = state.chips.filter(c => !c.custom && !onBoards.has(c.id)).sort((a, b) => b.boost - a.boost);
+    const { cap, known } = mergeCap();
+    const key = JSON.stringify([spare.map(c => [c.id, c.boost, c.shape, c.rotation]), cap, known, state.technology]);
+    if (key === lastMerges) return;
+    lastMerges = key;
+    const pct = (boost) => Auto9Sim.percent(boost, state.technology);
+    const groups = [];
+    for (let i = 0; i + 3 <= spare.length; i += 3) groups.push(spare.slice(i, i + 3));
+    const left = spare.length % 3;
+    $('merge-note').textContent = spare.length < 3
+        ? `Merging takes three spare chips (on none of your boards, plans included); you have ${spare.length}.`
+        : `${spare.length} spare chips (on none of your boards, plans included)${left ? `, ${left} left over` : ''}. A merge gives one chip with a random shape; its % follows the three's average, up to the story's cap of ${pct(cap)}%${known ? '' : ' (late game assumed: load a save or go live for yours)'}.`;
+    $('merges').replaceChildren(...groups.map(three => {
+        const outcomes = Auto9Sim.mergeOutcomes(three.map(c => c.boost), cap);
+        const best = three[0].boost;
+        const mean = outcomes.reduce((a, [b, p]) => a + p * pct(b), 0);
+        const better = outcomes.reduce((a, [b, p]) => a + (b > best ? p : 0), 0);
+        const lo = pct(outcomes[0][0]), hi = pct(outcomes.at(-1)[0]);
+        const verdict = better > 0.999 ? 'always beats the best of the three'
+            : better < 0.001 ? 'never beats the best of the three' : `beats the best of the three ${Math.round(better * 100)}% of the time`;
+        return el('li', { title: three.map(c => `${SHAPE_NAMES[c.shape]} chip, ${pct(c.boost)}%`).join('\n') },
+            ...three.map(c => chipCanvas(c, 34)),
+            el('span', { className: 'merge-result' },
+                el('strong', { textContent: `→ ${lo === hi ? lo : `${lo}–${hi}`}%` }),
+                ` avg ${mean.toFixed(1)}%`,
+                el('span', { className: better > 0.999 ? 'merge-verdict good' : 'merge-verdict', textContent: verdict })));
+    }));
 }
 
 function optimizeStatus(text) {
