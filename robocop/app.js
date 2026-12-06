@@ -946,6 +946,7 @@ function startOptimize() {
             technology: state.technology,
             noPenalty: state.optimize.noPenalty,
             requiredPerks: requiredPerks(),
+            current: placements(),
             timeLimitMs: TIME_LIMIT_MS,
         },
     });

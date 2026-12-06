@@ -14,16 +14,22 @@
 // for penalties; in(u→v) likewise for the side of v facing u.
 // Chips: at most one per slot and only in a powered slot; each group at most its count.
 // Score: Σ over stats of weight × stat %, where stat % = Σ boost·(1 + tech/20) − Σ penalty %
-// (see sim.js). Tie-break: the highest total over all stats, so a chip that costs nothing
-// is placed even when its stat's weight is 0. Kept in whole numbers: ×20 for the tech factor,
-// and the tie-break (always under 5000 in size) sits below one point of the score (×TIE).
+// (see sim.js). Tie-breaks, each below one point of the one before: the highest total over all
+// stats, so a chip that costs nothing is placed even when its stat's weight is 0; then the
+// most slots keeping the chip they already hold (options.current), so an equally good chip of
+// another shape doesn't replace one for nothing. Kept in whole numbers: ×20 for the tech
+// factor, the keeps (at most one per current chip) count 1 each, the total ×KEEP above them,
+// and the score ×TIE above the total (always under 5000 in size).
 
 const Auto9Optimize = (() => {
     const { DIRS, STATS } = Auto9Sim;
     const OPP = { Top: 'Down', Down: 'Top', Left: 'Right', Right: 'Left' };
-    const TIE = 10000;
+    const TIE_TOTAL = 10000;
 
     function model(board, chips, options) {
+        const current = options.current || [];
+        const KEEP = current.length + 1;
+        const TIE = TIE_TOTAL * KEEP;
         const weights = Object.fromEntries(STATS.map(s => [s, Math.max(0, Math.round((options.weights || {})[s] || 0))]));
         const totalWeight = STATS.reduce((a, s) => a + weights[s], 0);
         const factor = 20 + Math.max(0, Math.min(10, Math.round(options.technology ?? 0))); // 20 × (1 + tech/20)
@@ -41,6 +47,8 @@ const Auto9Optimize = (() => {
             groups.get(key).ids.push(c.id);
         }
         const G = [...groups.values()];
+        // slot -> the group of the chip it holds now
+        const held = new Map(current.map(p => [p.slot, G.findIndex(g => g.ids.includes(p.chipId))]));
 
         const objective = [];
         const rows = [];
@@ -61,7 +69,7 @@ const Auto9Optimize = (() => {
             const w = weights[n.stat] || 0;
             for (const k of list) {
                 binaries.push(x(n.index, k));
-                objective.push([TIE * G[k].boost * w * factor + G[k].boost, x(n.index, k)]);
+                objective.push([TIE * G[k].boost * w * factor + KEEP * G[k].boost + (held.get(n.index) === k ? 1 : 0), x(n.index, k)]);
             }
             // one chip per slot, and only in a powered slot
             row([...list.map(k => [1, x(n.index, k)]), [-1, p(n.index)]], '<=', 0);
@@ -79,7 +87,7 @@ const Auto9Optimize = (() => {
                 if (options.noPenalty) bounds.push(`${p(n.index)} = 0`);
                 else {
                     const points = Math.round(n.penalty * 100);
-                    objective.push([-(TIE * 20 * points * totalWeight + STATS.length * points), p(n.index)]);
+                    objective.push([-(TIE * 20 * points * totalWeight + KEEP * STATS.length * points), p(n.index)]);
                 }
             }
         }
@@ -154,7 +162,8 @@ const Auto9Optimize = (() => {
     }
 
     // highs: a loaded HiGHS instance (see optimize-worker.js).
-    // options: { weights: { stat: whole number }, technology, noPenalty, requiredPerks: [perkId], timeLimitMs }
+    // options: { weights: { stat: whole number }, technology, noPenalty, requiredPerks: [perkId],
+    //   current: [{ slot, chipId }] (the board's layout now, kept where nothing beats it), timeLimitMs }
     // Returns { placements: [{ slot, chipId }], score, penalty, feasible, complete }; score is
     // Σ weight × stat %. complete = HiGHS proved it, so no layout scores higher (or, if not
     // feasible, that none exists).
@@ -171,16 +180,27 @@ const Auto9Optimize = (() => {
         if (sol.Status === 'Infeasible' || !sol.Columns) return { ...none, complete };
         const value = (name) => (sol.Columns[name] ? sol.Columns[name].Primal : 0);
 
+        // Which chip of a group goes where: a slot keeps its own chip when it's of the group
+        // placed there, the others get the group's first unused chips.
+        const chosen = [];
+        for (const [s, list] of m.fits) for (const k of list) if (value(`x_${s}_${k}`) >= 0.5) chosen.push([s, k]);
+        const now = new Map((options.current || []).map(p => [p.slot, p.chipId]));
+        const used = new Set();
+        const pick = new Map();
+        for (const [s, k] of chosen) {
+            const id = now.get(s);
+            if (id && m.groups[k].ids.includes(id) && !used.has(id)) { pick.set(s, id); used.add(id); }
+        }
         const placements = [];
         const placed = new Map();
-        const taken = m.groups.map(() => 0);
-        for (const [s, list] of m.fits) {
-            for (const k of list) {
-                if (value(`x_${s}_${k}`) < 0.5) continue;
-                const chipId = m.groups[k].ids[taken[k]++];
-                placements.push({ slot: s, chipId });
-                placed.set(s, chips.find(c => c.id === chipId));
+        for (const [s, k] of chosen) {
+            if (!pick.has(s)) {
+                const id = m.groups[k].ids.find(i => !used.has(i));
+                pick.set(s, id);
+                used.add(id);
             }
+            placements.push({ slot: s, chipId: pick.get(s) });
+            placed.set(s, chips.find(c => c.id === pick.get(s)));
         }
 
         // Check the answer with the game rules: on a time-out without a layout HiGHS returns
