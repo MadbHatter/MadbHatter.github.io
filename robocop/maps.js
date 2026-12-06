@@ -293,7 +293,12 @@ const Auto9Map = (() => {
             } else return;
             e.preventDefault();
         });
-        new ResizeObserver(() => { if (floor) { minScale = Math.min(view.clientWidth / floor.w, view.clientHeight / floor.h); zoomBy(1); } }).observe(view);
+        // A hidden tab gives the view no size; refitting to that would lose the zoom.
+        new ResizeObserver(() => {
+            if (!floor || !view.clientWidth || !view.clientHeight) return;
+            minScale = Math.min(view.clientWidth / floor.w, view.clientHeight / floor.h);
+            zoomBy(1);
+        }).observe(view);
 
         // p: { u, v, yaw, elsewhere } on the shown floor's image, or null to hide the arrow.
         // elsewhere: the player is on another floor than the one shown.
