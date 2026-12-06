@@ -1,7 +1,10 @@
-// RoboCop: Rogue City Auto-9 board planner, for Rogue City and Unfinished Business.
-// Board data: data.js. Rules: sim.js. Save reading: save.js. Drawing: render.js.
-// Optimizer: optimize.js (integer program solved by HiGHS in vendor/), run in optimize-worker.js.
+// OCP Tactical Intelligence System: Auto-9 board planner, mission maps and live game for
+// RoboCop: Rogue City and Unfinished Business.
+// Board data: data.js. Rules: sim.js. Save reading: save.js. Drawing: render.js. Maps: maps.js.
+// Live game: live.js. Optimizer: optimize.js (integer program solved by HiGHS in vendor/), run in
+// optimize-worker.js.
 
+// Kept from when the app lived in robocop-auto9/, so saved boards, chips and marks carry over.
 const STORAGE_KEY = 'robocop-auto9';
 const STAT_NAMES = {
     MagazineCapacity: 'Magazine capacity',

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <meta name="description" content="OCP Tactical Intelligence System for RoboCop: Rogue City and Unfinished Business: plan Auto-9 chip boards, find every board, chip container and piece of evidence on the mission maps, and follow the running game live.">
+    <title>OCP Tactical Intelligence System · RoboCop: Rogue City</title>
+    <script src="../assets/crumbs.js" defer></script>
+    <link href="../assets/base.css" rel="stylesheet">
+    <!-- ?v= makes browsers fetch matching copies of this app's files after an update (GitHub Pages
+         lets each file be cached for 10 minutes on its own). Raise it with every change to them;
+         app.js passes it on to the optimizer worker. -->
+    <link href="auto9.css?v=26" rel="stylesheet">
+</head>
+
+<body>
+    <main class="shell wide">
+        <header class="topbar">
+            <span class="crumbs prompt"><a href="../">~/madbhatter</a>/robocop</span>
+            <nav class="tabs" role="tablist" aria-label="Sections">
+                <a class="tab" role="tab" id="tab-planner" href="#planner" aria-controls="planner">[1] planner</a>
+                <a class="tab" role="tab" id="tab-missions" href="#missions" aria-controls="missions">[2] missions</a>
+            </nav>
+            <label class="board-pick">game
+                <select id="game" aria-label="Game"></select>
+            </label>
+            <label class="board-pick">board
+                <select id="board" aria-label="Board"></select>
+            </label>
+            <button id="load-save" type="button" class="btn primary">load save…</button>
+            <input id="save-file" type="file" accept=".sav" hidden>
+            <span class="live-group">
+                <button id="live-button" type="button" class="btn" title="follow the running game (needs the Auto9Live mod, see below)">live game</button>
+                <span class="live-status" id="live-status" role="status" hidden></span>
+            </span>
+            <input type="file" id="live-file" accept=".json,application/json" hidden>
+        </header>
+
+        <p class="data-error" id="error" role="alert" hidden></p>
+
+        <section class="pane help">
+            <h1 class="pane-title">where is my save?</h1>
+            <p>On PC (Steam), Rogue City saves are in <code>%LOCALAPPDATA%\RoboCop\Saved\SaveGames</code> and
+                Unfinished Business saves in <code>%LOCALAPPDATA%\RoboCopUnfinishedBusiness\Saved\SaveGames</code>. Paste
+                that into the file dialog's address bar and pick your newest save (autosaves count). The planner switches
+                to the save's game, and keeps chips and boards of each game apart. The file is read in your browser and
+                never uploaded. You can also drop a <code>.sav</code> file anywhere on this page.</p>
+            <details class="live-help">
+                <summary>no save needed: live game, with a small game mod</summary>
+                <p>While you play, the planner takes your boards, chips and Technology straight from the game, and the
+                    mission map shows where you are, follows you to your area and floor, marks items collected as you
+                    pick them up, and can collect items for you.</p>
+                <ol>
+                    <li>Install <a href="https://github.com/UE4SS-RE/RE-UE4SS/releases">UE4SS</a>: unpack its zip into
+                        the game's <code>Game\Binaries\Win64</code> folder (in Steam: right-click the game, Manage,
+                        Browse local files). Both games work.</li>
+                    <li>Unpack <a href="live/Auto9Live.zip" download>Auto9Live.zip</a> into
+                        <code>Game\Binaries\Win64\ue4ss\Mods</code>.</li>
+                    <li>Start the game. The mod writes <code>live.json</code> into the folder <code>Auto9Live</code> in
+                        your user folder, e.g. <code>C:\Users\you\Auto9Live</code>.</li>
+                    <li>Click <b>live game</b> at the top. In Chrome and Edge pick that folder; next time one click
+                        allows it again. In Firefox pick the <code>live.json</code> file in it, once per visit (the game
+                        must have run once so the file exists); collecting items for you needs Chrome or Edge.</li>
+                </ol>
+                <p class="live-options">
+                    <label class="check" title="take the boards, chips and Technology from the running game, as loading a save would"><input type="checkbox" id="live-loadout" checked> sync boards &amp; chips</label>
+                    <button type="button" class="btn small" id="live-folder" hidden>pick another folder</button>
+                </p>
+                <p class="muted">The file stays on your computer; the page reads it from the folder or file you picked.</p>
+            </details>
+            <p class="muted">Board layouts and textures come from the game files (Rogue City 1.7, Unfinished Business
+                1.0.3). Chip shapes, the power rules (perks pass power on, penalties don't) and the stat formula (chip
+                boost × Technology factor, minus every powered penalty on every stat) were checked against real saves.
+                No save had a stat pushed below 0, so whether the game stops at 0 there is unknown.</p>
+        </section>
+
+        <section id="planner" class="panel" role="tabpanel" aria-labelledby="tab-planner">
+            <div class="layout">
+                <section class="pane inventory">
+                    <h1 class="pane-title">chips</h1>
+                    <p class="hint" id="inventory-hint">Pick a chip, then click a slot on the board.</p>
+                    <div class="chip-grid" id="chips" role="listbox" aria-label="Chips not on this board"></div>
+                    <details class="add-chip">
+                        <summary>add a chip by hand</summary>
+                        <form id="add-chip-form">
+                            <label class="field">
+                                <span class="label">shape</span>
+                                <select id="add-shape">
+                                    <option value="Omni">Omni (4 ways)</option>
+                                    <option value="TShape">T (3 ways)</option>
+                                    <option value="LShape">L (corner)</option>
+                                    <option value="PassThrough">Straight</option>
+                                    <option value="DeadEnd">Dead end (1 way)</option>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span class="label">connects <span class="muted">(chips can't be turned in game)</span></span>
+                                <select id="add-orientation"></select>
+                            </label>
+                            <label class="field">
+                                <span class="label">boost <span class="muted">(% shown at Technology 0)</span></span>
+                                <input id="add-boost" type="number" min="1" max="99" value="15" required>
+                            </label>
+                            <button type="submit" class="btn small">add</button>
+                        </form>
+                    </details>
+                </section>
+
+                <section class="pane board-pane">
+                    <h1 class="pane-title" id="board-title">board</h1>
+                    <p class="where" id="board-where"></p>
+                    <div class="canvas-wrap" id="canvas-wrap">
+                        <canvas id="canvas" tabindex="0" aria-label="Board. Click a slot to place or select a chip."></canvas>
+                    </div>
+                    <div class="board-bar">
+                        <span id="selection" class="muted" aria-live="polite"></span>
+                        <span class="spacer"></span>
+                        <button id="remove" type="button" class="btn small" disabled>remove <kbd>Del</kbd></button>
+                        <button id="clear" type="button" class="btn small">clear board</button>
+                        <button id="revert" type="button" class="btn small" hidden>back to save</button>
+                    </div>
+                </section>
+
+                <div class="side">
+                    <section class="pane stats">
+                        <h1 class="pane-title">auto-9</h1>
+                        <ul class="stat-list" id="stats"></ul>
+                        <label class="field tech">
+                            <span class="label">Technology skill</span>
+                            <input id="technology" type="number" min="0" max="10" step="1" value="10">
+                        </label>
+                        <h2 class="sub">perks</h2>
+                        <ul class="perk-list" id="perks"></ul>
+                        <h2 class="sub">penalties</h2>
+                        <p id="penalties" class="muted"></p>
+                    </section>
+
+                    <section class="pane optimize">
+                        <h1 class="pane-title">optimize</h1>
+                        <p class="hint">How much each stat matters to you (0 = ignore). A powered penalty costs its
+                            percentage on every stat, so it's only taken when the chips behind it are worth more. Uses all
+                            your chips; a chip can sit on several boards at once.</p>
+                        <div class="weights" id="weights"></div>
+                        <label class="check"><input id="no-penalty" type="checkbox"> <span>No penalties</span></label>
+                        <h2 class="sub">perks that must be powered</h2>
+                        <div id="required-perks"></div>
+                        <div class="opt-bar">
+                            <button id="optimize" type="button" class="btn primary">optimize</button>
+                            <button id="undo-optimize" type="button" class="btn small" hidden>undo</button>
+                        </div>
+                        <p id="opt-status" class="muted" aria-live="polite"></p>
+                    </section>
+                </div>
+            </div>
+        </section>
+
+        <section id="missions" class="panel" role="tabpanel" aria-labelledby="tab-missions" hidden>
+            <div class="missions-layout">
+                <div class="pane">
+                    <h1 class="pane-title">missions</h1>
+                    <p class="hint">Boards, chips and quests per mission, from the game files. Chips only come from OCP
+                        containers (1–3 chips each) and from merging. Leaving a mission's area ends its side quests;
+                        some are picked up at the police station a mission earlier. Chip percentages use the Technology
+                        skill set in the planner. Open a mission to see its map.</p>
+                    <ol class="mission-list" id="mission-list"></ol>
+                </div>
+
+                <div class="pane map-pane">
+                    <h1 class="pane-title" id="map-title">map</h1>
+                    <div class="map-bar">
+                        <div class="map-choices" id="map-areas" role="group" aria-label="Area"></div>
+                        <div class="map-choices" id="map-floors" role="group" aria-label="Floor"></div>
+                    </div>
+                    <div class="map-view" id="map-view" tabindex="0" aria-label="Map. Drag to move; wheel, + and − to zoom."></div>
+                    <div class="map-legend" id="map-legend" role="group" aria-label="Shown on the map"></div>
+                    <div class="live-bar">
+                        <label class="check" title="with live game on: switch to where you are and keep you in view"><input type="checkbox" id="live-follow" checked> follow me (live game)</label>
+                    </div>
+                    <p class="hint" id="map-note">The game's own maps and markers at the places the game files put
+                        things. Quest targets are where the game points its objective marker; a step is named when
+                        the game sets the target together with it. Faded markers appear later in the mission. Click a
+                        marker to mark it collected (or focus it and press C); collected ones turn hollow. Heights
+                        are in meters, to tell floors apart where one map shows several.</p>
+                </div>
+            </div>
+        </section>
+
+        <footer class="statusbar">
+            <span>drag a chip onto a slot (onto a chip to swap, off the board to remove), or pick it and click a slot</span>
+            <span><kbd>Del</kbd> remove</span>
+            <span>your boards are saved in this browser</span>
+        </footer>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="game-dialog" class="pane">
+        <h1 class="pane-title">other game</h1>
+        <form method="dialog">
+            <p id="game-dialog-text"></p>
+            <div class="dialog-bar">
+                <button value="switch" class="btn primary" id="game-dialog-switch">switch</button>
+                <button value="here" class="btn" id="game-dialog-here">load here</button>
+                <button value="cancel" class="btn">cancel</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="data.js?v=26"></script>
+    <script src="sim.js?v=26"></script>
+    <script src="save.js?v=26"></script>
+    <script src="render.js?v=26"></script>
+    <script src="maps.js?v=26"></script>
+    <script src="live.js?v=26"></script>
+    <script src="app.js?v=26"></script>
+</body>
+
+</html>
