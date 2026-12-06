@@ -167,44 +167,60 @@ const Auto9Map = (() => {
             } else if (!same) fit();
         }
 
-        function showTip(button, pin) {
-            const m = shown[button.dataset.i];
+        // Markers this close (in screen pixels, centre to centre) to the one pointed at share its
+        // tooltip, so items lying on top of each other can each be read and marked.
+        const NEAR_PX = 14;
+        function nearby(m) {
+            const sx = floor.w * scale, sy = floor.h * scale;
+            const out = shown.filter(o => Math.hypot((o.u - m.u) * sx, (o.v - m.v) * sy) <= NEAR_PX);
+            return [m, ...out.filter(o => o !== m)];
+        }
+
+        // One marker's part of the tooltip; with `pin`, its buttons too.
+        function entry(m, pin) {
             const { title, lines } = describe(m);
-            const t = document.createElement('strong');
-            t.textContent = title;
-            tip.replaceChildren(t, ...lines.map(line => Object.assign(document.createElement('div'), { textContent: line })));
-            if (collected(m)) tip.append(Object.assign(document.createElement('div'), { className: 'done', textContent: 'Collected.' }));
-            if (pin) {
-                // confirm: a label for a second click the action waits for (it disarms after 4 s).
-                const button = (label, run, confirm) => {
-                    const b = document.createElement('button');
-                    b.type = 'button';
-                    b.className = 'btn small';
-                    b.textContent = label;
-                    let armed = null;
-                    b.addEventListener('click', () => {
-                        if (confirm && !armed) {
-                            b.textContent = confirm;
-                            b.classList.add('armed');
-                            armed = setTimeout(() => { armed = null; b.textContent = label; b.classList.remove('armed'); }, 4000);
-                            return;
-                        }
-                        clearTimeout(armed);
-                        hideTip();
-                        run();
-                    });
-                    return b;
-                };
-                const buttons = [
-                    ...(collectable(m) ? [button(collected(m) ? 'not collected' : 'mark collected', () => onCollect(m, !collected(m)))] : []),
-                    ...actions(m).map(({ label, run, confirm }) => button(label, run, confirm)),
-                ];
-                if (buttons.length) {
-                    const row = Object.assign(document.createElement('div'), { className: 'tip-actions' });
-                    row.append(...buttons);
-                    tip.append(row);
-                }
+            const part = Object.assign(document.createElement('div'), { className: 'tip-item' });
+            part.append(Object.assign(document.createElement('strong'), { textContent: title }),
+                ...lines.map(line => Object.assign(document.createElement('div'), { textContent: line })));
+            if (collected(m)) part.append(Object.assign(document.createElement('div'), { className: 'done', textContent: 'Collected.' }));
+            if (!pin) return part;
+            // confirm: a label for a second click the action waits for (it disarms after 4 s).
+            const button = (label, run, confirm) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'btn small';
+                b.textContent = label;
+                let armed = null;
+                b.addEventListener('click', () => {
+                    if (confirm && !armed) {
+                        b.textContent = confirm;
+                        b.classList.add('armed');
+                        armed = setTimeout(() => { armed = null; b.textContent = label; b.classList.remove('armed'); }, 4000);
+                        return;
+                    }
+                    clearTimeout(armed);
+                    hideTip();
+                    run();
+                });
+                return b;
+            };
+            const buttons = [
+                ...(collectable(m) ? [button(collected(m) ? 'not collected' : 'mark collected', () => onCollect(m, !collected(m)))] : []),
+                ...actions(m).map(({ label, run, confirm }) => button(label, run, confirm)),
+            ];
+            if (buttons.length) {
+                const row = Object.assign(document.createElement('div'), { className: 'tip-actions' });
+                row.append(...buttons);
+                part.append(row);
             }
+            return part;
+        }
+
+        function showTip(button, pin) {
+            const here = nearby(shown[button.dataset.i]);
+            tip.replaceChildren(
+                ...(here.length > 1 ? [Object.assign(document.createElement('div'), { className: 'tip-count', textContent: `${here.length} items here` })] : []),
+                ...here.map(m => entry(m, pin)));
             pinned = pin;
             tip.classList.toggle('pinned', pin);
             tip.hidden = false;
@@ -212,7 +228,7 @@ const Auto9Map = (() => {
             const left = Math.min(r.left - v.left + r.width / 2 + 10, v.width - tip.offsetWidth - 6);
             const top = r.top - v.top + r.height / 2 + 10;
             tip.style.left = `${Math.max(6, left)}px`;
-            tip.style.top = `${top + tip.offsetHeight > v.height - 6 ? top - tip.offsetHeight - 20 : top}px`;
+            tip.style.top = `${Math.max(6, top + tip.offsetHeight > v.height - 6 ? top - tip.offsetHeight - 20 : top)}px`;
         }
         function hideTip() {
             tip.hidden = true;
@@ -272,7 +288,7 @@ const Auto9Map = (() => {
         // The click that ends a drag must not open a tooltip.
         view.addEventListener('click', (e) => { if (moved) { e.stopPropagation(); moved = false; } }, true);
         view.addEventListener('wheel', (e) => {
-            if (!floor) return;
+            if (!floor || e.target.closest('.map-tip')) return; // the wheel scrolls a long tooltip
             e.preventDefault();
             touched = Date.now();
             const r = view.getBoundingClientRect();
