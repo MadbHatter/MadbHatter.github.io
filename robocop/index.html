@@ -12,7 +12,7 @@
     <!-- ?v= makes browsers fetch matching copies of this app's files after an update (GitHub Pages
          lets each file be cached for 10 minutes on its own). Raise it with every change to them;
          app.js passes it on to the optimizer worker. -->
-    <link href="auto9.css?v=28" rel="stylesheet">
+    <link href="auto9.css?v=29" rel="stylesheet">
 </head>
 
 <body>
@@ -140,21 +140,26 @@
                     <p id="opt-status" class="muted" aria-live="polite"></p>
                 </section>
 
-                <!-- The whole width below the three columns: the stats side by side, then Technology,
-                     perks and penalties. -->
+                <!-- The whole width below the three columns: stats | skills | perks and penalties. -->
                 <section class="pane stats">
                     <h1 class="pane-title">auto-9</h1>
-                    <ul class="stat-list" id="stats"></ul>
-                    <div class="stats-more">
-                        <label class="field tech">
-                            <span class="label">Technology skill</span>
-                            <input id="technology" type="number" min="0" max="10" step="1" value="10">
-                        </label>
+                    <div class="stats-columns">
+                        <div>
+                            <h2 class="sub">stats</h2>
+                            <ul class="stat-list" id="stats"></ul>
+                        </div>
+                        <div>
+                            <h2 class="sub">skills</h2>
+                            <label class="field tech">
+                                <span class="label">Technology</span>
+                                <input id="technology" type="number" min="0" max="10" step="1" value="10">
+                            </label>
+                            <p class="hint">The only skill the Auto-9 uses: every chip gives its boost × (20 +
+                                Technology) / 20, so at 10 chips count 50% more than at 0.</p>
+                        </div>
                         <div>
                             <h2 class="sub">perks</h2>
                             <ul class="perk-list" id="perks"></ul>
-                        </div>
-                        <div>
                             <h2 class="sub">penalties</h2>
                             <p id="penalties" class="muted"></p>
                         </div>
@@ -215,13 +220,13 @@
         </form>
     </dialog>
 
-    <script src="data.js?v=28"></script>
-    <script src="sim.js?v=28"></script>
-    <script src="save.js?v=28"></script>
-    <script src="render.js?v=28"></script>
-    <script src="maps.js?v=28"></script>
-    <script src="live.js?v=28"></script>
-    <script src="app.js?v=28"></script>
+    <script src="data.js?v=29"></script>
+    <script src="sim.js?v=29"></script>
+    <script src="save.js?v=29"></script>
+    <script src="render.js?v=29"></script>
+    <script src="maps.js?v=29"></script>
+    <script src="live.js?v=29"></script>
+    <script src="app.js?v=29"></script>
 </body>
 
 </html>
