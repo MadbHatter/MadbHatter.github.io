@@ -15,6 +15,7 @@ const Auto9Map = (() => {
         ['safe', 'safes', true],
         ['stash', 'stashes & crates', true],
         ['quest', 'quest items', true],
+        ['note', 'notes', true],
         ['weapon', 'weapons', false],
         ['evidence', 'evidence', false],
         ['battery', 'batteries', false],

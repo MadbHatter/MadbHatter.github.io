@@ -1,6 +1,7 @@
 // Reads a RoboCop: Rogue City or Unfinished Business save (.sav) and pulls out what the Auto-9
 // planner needs: owned boards with their chip placements, the chip inventory, the Technology
-// skill, and which map items (loot, containers, safes, training disks) are picked up or opened.
+// skill, which map items (loot, containers, safes, training disks) are picked up or opened, and
+// which notes are read.
 // No DOM here, so the same file runs in the page and under `node --test`.
 //
 // File layout:
@@ -258,8 +259,9 @@ const Auto9Save = (() => {
         const tech = (ppm.AttributeCache || []).find(a => a.AttributeName === 'TechnologyLevel');
         // SavedLevelName is the level loading the save resumes in. The game state's record path is
         // where it was written: for an end-of-mission autosave the mission just finished, and in
-        // Unfinished Business always MAP_StartingMap.
-        const { SavedLevelName: savedLevel } = recordProps(data, gameState);
+        // Unfinished Business always MAP_StartingMap. UnlockedIndexes: the notes read so far (their
+        // DT_Indexes rows).
+        const { SavedLevelName: savedLevel, UnlockedIndexes: notes } = recordProps(data, gameState);
         return {
             version,
             game: gameState.class.includes('_DLC') ? 'unfinishedBusiness' : 'rogueCity',
@@ -271,6 +273,7 @@ const Auto9Save = (() => {
             boards,
             chips,
             loot: loot(data, all),
+            notes: Array.isArray(notes) ? notes.filter(n => typeof n === 'string') : [],
         };
     }
 
