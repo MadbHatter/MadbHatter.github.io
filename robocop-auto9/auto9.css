@@ -12,6 +12,20 @@
     width: min(100% - 32px, 1400px);
 }
 
+/* This header holds more than other pages' do: keep the path in one piece and let the controls
+   wrap onto the next line instead of squeezing it. */
+.topbar .crumbs {
+    flex: 1 0 auto;
+    white-space: nowrap;
+}
+
+/* The live game button and its status wrap together. */
+.live-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
 .board-pick {
     display: inline-flex;
     align-items: center;
@@ -534,12 +548,18 @@ body.dragging * {
     font-size: 13px;
 }
 
+/* The header's live status pill (hidden while live game is off). */
 .live-status {
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
     color: var(--fg-muted);
     font-size: 13px;
+    white-space: nowrap;
 }
 
 .live-status[data-status="live"] {
+    border-color: var(--accent);
     color: var(--accent);
 }
 
@@ -548,7 +568,19 @@ body.dragging * {
 }
 
 .live-help {
-    margin: 8px 0 0;
+    margin: 0 0 8px;
+    font-size: 14px;
+}
+
+.live-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+}
+
+.live-options .check {
+    margin: 0;
 }
 
 .live-help summary {

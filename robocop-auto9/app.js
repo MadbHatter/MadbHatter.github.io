@@ -52,9 +52,9 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // mapKinds: marker kinds shown on mission maps, shared by both games.
 // collected: ids ("i") of map markers marked as collected, per game.
 // hideCollected: leave collected markers off the maps, shared by both games.
-// liveFollow: with the live map on, switch the map to where the player is and keep them in view.
+// liveFollow: with live game on, switch the map to where the player is and keep them in view.
 // liveCenter: the map's "keep me centered" button, on.
-// liveLoadout: with the live map on, take the boards and chips from the running game.
+// liveLoadout: with live game on, take the boards and chips from the running game.
 const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'save', 'required', 'collected'];
 const freshGame = (game) => ({
     boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
@@ -466,7 +466,7 @@ function renderMap(keepView = false) {
     showPlayer();
 }
 
-// ---- live map (the Auto9Live mod, see live.js) ----
+// ---- live game (the Auto9Live mod, see live.js) ----
 
 // Marker ids of the mod's actor ids, hashed once each.
 const liveIds = new Map();
@@ -550,23 +550,38 @@ function showPlayer() {
     if (state.liveFollow && !elsewhere) mapViewer.follow(u, v);
 }
 
+// The header's live status: hidden while off; the detail (folder, reason) as its tooltip.
 function liveStatus(status, detail) {
     const level = ui.live && (gameData().maps[ui.live.level]?.name || 'no map here');
-    $('live-status').textContent = {
-        off: 'off',
-        ask: 'click live map to continue',
-        waiting: `waiting for the game (${detail})`,
+    const label = $('live-status');
+    label.hidden = status === 'off';
+    label.textContent = {
+        off: '',
+        ask: 'click live game to continue',
+        waiting: 'waiting for the game',
         live: `live${level ? ` · ${level}` : ''}`,
-        error: `stopped: ${detail}`,
+        error: 'stopped',
     }[status];
-    $('live-status').dataset.status = status;
+    label.title = { waiting: `reading ${detail}: start the game with the Auto9Live mod`, error: detail }[status] || '';
+    label.dataset.status = status;
     const on = status === 'live' || status === 'waiting';
-    $('live-button').textContent = on ? 'stop live' : 'live map';
+    $('live-button').textContent = on ? 'stop live' : 'live game';
     $('live-folder').hidden = !on;
     if (status !== 'live') {
         ui.live = null;
         mapViewer.setPlayer(null);
     }
+    renderSaveLoading();
+}
+
+// While the running game feeds the planner (live, with "sync boards & chips"), a save would only
+// be overwritten again: loading one is off until live stops or the sync is turned off.
+const liveSyncing = () => ui.live !== null && state.liveLoadout;
+
+function renderSaveLoading() {
+    const blocked = liveSyncing();
+    $('load-save').disabled = blocked;
+    $('load-save').title = blocked ? 'live game is syncing your boards and chips: stop live (or turn off "sync boards & chips") to load a save' : '';
 }
 
 // Folder mode (Chrome, Edge) opens the Auto9Live folder; file mode (Firefox) picks live.json.
@@ -600,6 +615,7 @@ $('live-loadout').addEventListener('change', () => {
     persist();
     lastLiveLoadout = null; // take the game's boards and chips right away
     if (state.liveLoadout && ui.live) applyLiveLoadout(ui.live);
+    renderSaveLoading();
 });
 
 // The running game's boards and chips (the mod's "loadout"), applied like a save load whenever
@@ -1011,6 +1027,10 @@ function askGame(saveGame, fileName) {
 // ---- save import ----
 
 async function importSave(file) {
+    if (liveSyncing()) {
+        toast('Live game is syncing your boards and chips: stop live (or turn off "sync boards & chips") to load a save.', true);
+        return;
+    }
     stopOptimize();
     let s;
     try {

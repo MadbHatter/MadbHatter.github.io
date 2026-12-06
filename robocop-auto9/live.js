@@ -40,10 +40,13 @@ const Auto9Live = (() => {
     let onData = () => {}, onStatus = () => {};
 
     async function poll() {
+        // A read still running when the feed stops (or restarts) must not report afterwards.
+        const run = timer;
         let data;
         try {
             data = JSON.parse(await read());
         } catch (err) {
+            if (timer !== run) return;
             // Only a withdrawn permission ends the feed. Anything else is the file being replaced
             // by the mod right then (missing; locked: Chrome aborts the read, or calls it a
             // SecurityError, "certain files are unsafe..."; half written) or not there yet: try
@@ -54,6 +57,7 @@ const Auto9Live = (() => {
                 return;
             }
         }
+        if (timer !== run) return;
         // The first read only learns the counter: a file left from an earlier session isn't live.
         if (data && lastSeq !== undefined && data.seq !== lastSeq) {
             lastChange = Date.now();

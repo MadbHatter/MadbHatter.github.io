@@ -12,7 +12,7 @@
     <!-- ?v= makes browsers fetch matching copies of this app's files after an update (GitHub Pages
          lets each file be cached for 10 minutes on its own). Raise it with every change to them;
          app.js passes it on to the optimizer worker. -->
-    <link href="auto9.css?v=24" rel="stylesheet">
+    <link href="auto9.css?v=25" rel="stylesheet">
 </head>
 
 <body>
@@ -31,6 +31,11 @@
             </label>
             <button id="load-save" type="button" class="btn primary">load save…</button>
             <input id="save-file" type="file" accept=".sav" hidden>
+            <span class="live-group">
+                <button id="live-button" type="button" class="btn" title="follow the running game (needs the Auto9Live mod, see below)">live game</button>
+                <span class="live-status" id="live-status" role="status" hidden></span>
+            </span>
+            <input type="file" id="live-file" accept=".json,application/json" hidden>
         </header>
 
         <p class="data-error" id="error" role="alert" hidden></p>
@@ -42,6 +47,29 @@
                 that into the file dialog's address bar and pick your newest save (autosaves count). The planner switches
                 to the save's game, and keeps chips and boards of each game apart. The file is read in your browser and
                 never uploaded. You can also drop a <code>.sav</code> file anywhere on this page.</p>
+            <details class="live-help">
+                <summary>no save needed: live game, with a small game mod</summary>
+                <p>While you play, the planner takes your boards, chips and Technology straight from the game, and the
+                    mission map shows where you are, follows you to your area and floor, marks items collected as you
+                    pick them up, and can collect items for you.</p>
+                <ol>
+                    <li>Install <a href="https://github.com/UE4SS-RE/RE-UE4SS/releases">UE4SS</a>: unpack its zip into
+                        the game's <code>Game\Binaries\Win64</code> folder (in Steam: right-click the game, Manage,
+                        Browse local files). Both games work.</li>
+                    <li>Unpack <a href="live/Auto9Live.zip" download>Auto9Live.zip</a> into
+                        <code>Game\Binaries\Win64\ue4ss\Mods</code>.</li>
+                    <li>Start the game. The mod writes <code>live.json</code> into the folder <code>Auto9Live</code> in
+                        your user folder, e.g. <code>C:\Users\you\Auto9Live</code>.</li>
+                    <li>Click <b>live game</b> at the top. In Chrome and Edge pick that folder; next time one click
+                        allows it again. In Firefox pick the <code>live.json</code> file in it, once per visit (the game
+                        must have run once so the file exists); collecting items for you needs Chrome or Edge.</li>
+                </ol>
+                <p class="live-options">
+                    <label class="check" title="take the boards, chips and Technology from the running game, as loading a save would"><input type="checkbox" id="live-loadout" checked> sync boards &amp; chips</label>
+                    <button type="button" class="btn small" id="live-folder" hidden>pick another folder</button>
+                </p>
+                <p class="muted">The file stays on your computer; the page reads it from the folder or file you picked.</p>
+            </details>
             <p class="muted">Board layouts and textures come from the game files (Rogue City 1.7, Unfinished Business
                 1.0.3). Chip shapes, the power rules (perks pass power on, penalties don't) and the stat formula (chip
                 boost × Technology factor, minus every powered penalty on every stat) were checked against real saves.
@@ -148,32 +176,8 @@
                     <div class="map-view" id="map-view" tabindex="0" aria-label="Map. Drag to move; wheel, + and − to zoom."></div>
                     <div class="map-legend" id="map-legend" role="group" aria-label="Shown on the map"></div>
                     <div class="live-bar">
-                        <button type="button" class="btn small" id="live-button">live map</button>
-                        <label class="check"><input type="checkbox" id="live-follow" checked> follow me</label>
-                        <label class="check" title="take the boards, chips and Technology from the running game, as loading a save would"><input type="checkbox" id="live-loadout" checked> sync boards &amp; chips</label>
-                        <span class="live-status" id="live-status" role="status">off</span>
-                        <button type="button" class="btn small" id="live-folder" hidden>pick another folder</button>
-                        <input type="file" id="live-file" accept=".json,application/json" hidden>
+                        <label class="check" title="with live game on: switch to where you are and keep you in view"><input type="checkbox" id="live-follow" checked> follow me (live game)</label>
                     </div>
-                    <details class="hint live-help">
-                        <summary>live map: setting it up</summary>
-                        <p>While you play, the map can show where you are, switch to your area and floor, and mark
-                            items collected as you pick them up, and the planner takes your boards, chips and
-                            Technology straight from the game (no save to load). It needs a small game mod.</p>
-                        <ol>
-                            <li>Install <a href="https://github.com/UE4SS-RE/RE-UE4SS/releases">UE4SS</a>: unpack
-                                its zip into the game's <code>Game\Binaries\Win64</code> folder (in Steam: right-click
-                                the game, Manage, Browse local files). Both games work.</li>
-                            <li>Unpack <a href="live/Auto9Live.zip" download>Auto9Live.zip</a> into
-                                <code>Game\Binaries\Win64\ue4ss\Mods</code>.</li>
-                            <li>Start the game. The mod writes <code>live.json</code> into the folder
-                                <code>Auto9Live</code> in your user folder, e.g. <code>C:\Users\you\Auto9Live</code>.</li>
-                            <li>Click <b>live map</b> above. In Chrome and Edge pick that folder; next time one click
-                                allows it again. In Firefox pick the <code>live.json</code> file in it, once per visit
-                                (the game must have run once so the file exists).</li>
-                        </ol>
-                        <p>The file stays on your computer; the page reads it from the folder or file you picked.</p>
-                    </details>
                     <p class="hint" id="map-note">The game's own maps and markers at the places the game files put
                         things. Quest targets are where the game points its objective marker; a step is named when
                         the game sets the target together with it. Faded markers appear later in the mission. Click a
@@ -204,13 +208,13 @@
         </form>
     </dialog>
 
-    <script src="data.js?v=24"></script>
-    <script src="sim.js?v=24"></script>
-    <script src="save.js?v=24"></script>
-    <script src="render.js?v=24"></script>
-    <script src="maps.js?v=24"></script>
-    <script src="live.js?v=24"></script>
-    <script src="app.js?v=24"></script>
+    <script src="data.js?v=25"></script>
+    <script src="sim.js?v=25"></script>
+    <script src="save.js?v=25"></script>
+    <script src="render.js?v=25"></script>
+    <script src="maps.js?v=25"></script>
+    <script src="live.js?v=25"></script>
+    <script src="app.js?v=25"></script>
 </body>
 
 </html>
