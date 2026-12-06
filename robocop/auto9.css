@@ -295,26 +295,20 @@ body.dragging * {
     display: none;
 }
 
-/* Chips | board | optimize, and the Auto-9 stats across the whole width below them. */
+/* Chips | board | optimize, and the Auto-9 pane across the whole width below them:
+   stats | skills | perks and penalties. */
 .layout > .stats {
     grid-column: 1 / -1;
 }
 
-.stats .stat-list {
+.stats-columns {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 0 28px;
-}
-
-.stats-more {
-    display: grid;
-    grid-template-columns: auto minmax(0, 2fr) minmax(0, 1fr);
-    gap: 8px 36px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 16px 48px;
     align-items: start;
-    margin-top: 6px;
 }
 
-.stats-more .tech {
+.stats-columns .tech {
     margin-top: 0;
 }
 
@@ -328,7 +322,7 @@ body.dragging * {
         order: 2;
     }
 
-    .stats-more {
+    .stats-columns {
         grid-template-columns: minmax(0, 1fr);
     }
 }
