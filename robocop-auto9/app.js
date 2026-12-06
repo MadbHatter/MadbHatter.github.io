@@ -54,6 +54,7 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // hideCollected: leave collected markers off the maps, shared by both games.
 // liveFollow: with the live map on, switch the map to where the player is and keep them in view.
 // liveCenter: the map's "keep me centered" button, on.
+// liveLoadout: with the live map on, take the boards and chips from the running game.
 const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'save', 'required', 'collected'];
 const freshGame = (game) => ({
     boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
@@ -74,6 +75,7 @@ const state = {
     hideCollected: false,
     liveFollow: true,
     liveCenter: false,
+    liveLoadout: true,
 };
 // openMissions: missions expanded on the missions tab
 // scrollToSave: the missions page still has to scroll to the save's mission
@@ -117,6 +119,7 @@ function load() {
         state.hideCollected = saved.hideCollected === true;
         state.liveFollow = saved.liveFollow !== false;
         state.liveCenter = saved.liveCenter === true;
+        state.liveLoadout = saved.liveLoadout !== false;
     } catch { /* corrupt or blocked storage: start fresh */ }
 }
 
@@ -484,6 +487,7 @@ function onLive(data) {
         ui.command = null;
     }
     if (data.game !== state.game) return;
+    applyLiveLoadout(data);
     // The running game is the truth for the items of its loaded levels and the owned boards, so
     // reloading an older save also clears marks.
     const loot = {};
@@ -591,6 +595,36 @@ $('live-follow').addEventListener('change', () => {
     persist();
     if (state.liveFollow && ui.live) onLive(ui.live);
 });
+$('live-loadout').addEventListener('change', () => {
+    state.liveLoadout = $('live-loadout').checked;
+    persist();
+    lastLiveLoadout = null; // take the game's boards and chips right away
+    if (state.liveLoadout && ui.live) applyLiveLoadout(ui.live);
+});
+
+// The running game's boards and chips (the mod's "loadout"), applied like a save load whenever
+// they change there; in between, planning on the boards stays as it is.
+let lastLiveLoadout = null;
+function applyLiveLoadout(data) {
+    const l = data.loadout;
+    if (!state.liveLoadout || !l) return;
+    const key = JSON.stringify(l);
+    if (key === lastLiveLoadout) return;
+    lastLiveLoadout = key;
+    applyLoadout({
+        level: data.level,
+        boards: Object.fromEntries(Object.entries(l.boards).map(([id, slots]) => [id, slots.map(([slot, chipId]) => ({ slot, chipId }))])),
+        chips: l.chips.filter(([, shape]) => Auto9Sim.SHAPES[shape]).map(([id, shape, rotation, boost, tier]) => ({ id, shape, rotation, boost, tier })),
+        technology: l.technology,
+        activeBoard: l.active,
+    }, 'the running game');
+    ui.picked = ui.selected = null;
+    persist();
+    renderBoardSelect();
+    $('technology').value = state.technology;
+    render();
+    renderMissions();
+}
 
 function render() {
     $('board-title').textContent = boardLabel(board()).toLowerCase();
@@ -993,12 +1027,7 @@ async function importSave(file) {
         if (answer === 'cancel') return;
         if (answer === 'switch') { switchGame(s.game); switched = true; }
     }
-    const known = Object.keys(s.boards).filter(id => boards.has(id));
-    state.chips = [...state.chips.filter(c => c.custom), ...s.chips];
-    for (const id of known) state.placements[id] = s.boards[id];
-    if (s.technology !== null) state.technology = s.technology;
-    if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
-    state.save = { name: file.name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
+    const known = applyLoadout(s, file.name);
     const marked = importCollected(s);
     const here = saveMission();
     if (here) ui.openMissions.add(here.mission);
@@ -1012,6 +1041,20 @@ async function importSave(file) {
     scrollToSaveMission();
     if (here) selectMapMission(here);
     toast(`${switched ? `Switched to ${gameName(state.game)}. ` : ''}Loaded ${file.name}: ${s.chips.length} chips, ${known.length} boards, Technology ${state.technology}, ${marked} map items collected.`);
+}
+
+// A save's or the running game's boards, chips and Technology into the planner, as the game has
+// them; custom chips stay. s: { level, boards: id -> [{ slot, chipId }], chips, technology,
+// activeBoard }. Returns the boards this planner knows.
+function applyLoadout(s, name) {
+    stopOptimize();
+    const known = Object.keys(s.boards).filter(id => boards.has(id));
+    state.chips = [...state.chips.filter(c => c.custom), ...s.chips];
+    for (const id of known) state.placements[id] = s.boards[id];
+    if (s.technology !== null) state.technology = s.technology;
+    if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
+    state.save = { name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
+    return known;
 }
 
 // The save's word on the map markers it knows (see applyCollected). Returns how many of this
@@ -1094,6 +1137,7 @@ renderMissions();
 scrollToSaveMission();
 selectMapMission(saveMission() || gameData().missions[0]);
 $('live-follow').checked = state.liveFollow;
+$('live-loadout').checked = state.liveLoadout;
 mapViewer.setLocked(state.liveCenter);
 Auto9Live.restore().then(r => { if (r === 'ask') liveStatus('ask'); });
 new ResizeObserver(() => { if (geo) drawBoard(); }).observe($('canvas-wrap'));
