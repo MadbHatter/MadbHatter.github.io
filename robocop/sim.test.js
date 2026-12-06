@@ -76,6 +76,24 @@ test('merges are only suggested when they should beat the best chip going in', (
     assert.deepStrictEqual(late.flat().sort(), [0, 1, 2, 3, 4, 5]);
 });
 
+test('quest targets are done once their quest moves past their stage, current while it is on it', () => {
+    const progress = (parts, quests) => Auto9Map.targetProgress(parts, quests);
+    // A real quest from the live game: stages are revisited and skipped.
+    const lab = { state: 'Active', stage: 39, history: [0, 1, 60, 1, 2, 3, 4, 5, 19, 20, 38, 39] };
+    const quests = { lab, done: { state: 'Completed', stage: 4, history: [0, 1, 2, 3, 4] }, idle: { state: 'Inactive', stage: 0, history: [0] } };
+    assert.strictEqual(progress([['lab', [3]]], quests), 'done');      // went through 3, moved on
+    assert.strictEqual(progress([['lab', [39]]], quests), 'current'); // the step it's on
+    assert.strictEqual(progress([['lab', [38, 39]]], quests), 'current');
+    assert.strictEqual(progress([['lab', [45]]], quests), null);      // not reached yet
+    assert.strictEqual(progress([['done', [4]]], quests), 'done');    // completed on that stage
+    assert.strictEqual(progress([['done', []]], quests), 'done');
+    assert.strictEqual(progress([['idle', [0]]], quests), null);      // set up, never started
+    assert.strictEqual(progress([['unknown', [0]]], quests), null);   // not started at all
+    // Shared by two quests: done only when both are, current when either is on it.
+    assert.strictEqual(progress([['done', [4]], ['lab', [39]]], quests), 'current');
+    assert.strictEqual(progress([['done', [4]], ['lab', [2]]], quests), 'done');
+});
+
 test('every board location and save level points at exactly one mission', () => {
     for (const game of games) {
         const names = new Set(game.missions.map(m => m.mission));

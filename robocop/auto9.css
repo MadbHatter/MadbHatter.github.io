@@ -531,6 +531,21 @@ body.dragging * {
     opacity: .7;
 }
 
+/* A quest target of the step its quest is on: ringed white and pulsing. */
+.map-markers .mk.now {
+    z-index: 1;
+    box-shadow: 0 0 0 2px var(--fg), 0 0 12px 4px color-mix(in srgb, var(--c) 80%, transparent);
+    animation: mk-now 1.6s ease-in-out infinite;
+}
+
+@keyframes mk-now {
+    50% { box-shadow: 0 0 0 2px var(--fg), 0 0 4px 1px color-mix(in srgb, var(--c) 40%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .map-markers .mk.now { animation: none; }
+}
+
 .mk-objective { --c: var(--accent-2); border-radius: 2px; rotate: 45deg; }
 .mk-board { --c: var(--warn); border-radius: 2px; width: 15px; height: 15px; }
 .mk-chips { --c: #f4fff9; } /* white: the theme's green would blend into the map lines */
