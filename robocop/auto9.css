@@ -60,11 +60,11 @@ input[type="number"] {
     letter-spacing: .04em;
 }
 
+/* Panes in a row share its height (grid items stretch by default). */
 .layout {
     display: grid;
     grid-template-columns: 300px minmax(0, 1fr) 320px;
     gap: 16px;
-    align-items: start;
 }
 
 @media (max-width: 1000px) {
