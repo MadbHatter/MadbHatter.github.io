@@ -675,8 +675,9 @@ function applyLiveLoadout(data) {
         boards: Object.fromEntries(Object.entries(l.boards).map(([id, slots]) => [id, slots.map(([slot, chipId]) => ({ slot, chipId }))])),
         chips: l.chips.filter(([, shape]) => Auto9Sim.SHAPES[shape]).map(([id, shape, rotation, boost, tier]) => ({ id, shape, rotation, boost, tier })),
         technology: l.technology,
+        activeBoard: l.active,
         // Only a switch in the game moves the planner to that board, not every pickup.
-        activeBoard: previous && previous.active === l.active ? null : l.active,
+        showActive: !previous || previous.active !== l.active,
     }, 'the running game', true);
     persist();
     renderBoardSelect();
@@ -924,14 +925,23 @@ function mergeCap() {
     return { cap: Auto9Sim.chipBoostRange(gameData().chipSteps, Number(m.mission.slice(0, 2)))[1], known: true };
 }
 
-// Spare chips (yours, on none of your boards, plans included) worth merging, as planned by
-// Auto9Sim.planMerges; the rest are better kept.
+// Spare chips worth merging, as planned by Auto9Sim.planMerges; the rest are better kept. Only
+// the active board powers the gun, so spare means on neither it (the game's, else the board
+// shown) nor a board you're planning; chips that only sit on other boards count, marked.
 let lastMerges = null;
 function renderMerges() {
-    const onBoards = new Set(Object.values(state.placements).flat().map(p => p.chipId));
-    const spare = state.chips.filter(c => !c.custom && !onBoards.has(c.id));
+    const active = (state.save && state.save.active) || state.boardId;
+    const used = new Set();
+    const elsewhere = new Map(); // chip id -> the other boards it sits on
+    for (const [id, list] of Object.entries(state.placements)) {
+        for (const p of list) {
+            if (id === active || state.planned[id]) used.add(p.chipId);
+            else elsewhere.set(p.chipId, [...(elsewhere.get(p.chipId) || []), id]);
+        }
+    }
+    const spare = state.chips.filter(c => !c.custom && !used.has(c.id));
     const { cap, known } = mergeCap();
-    const key = JSON.stringify([spare.map(c => [c.id, c.boost, c.shape, c.rotation]), cap, known, state.technology]);
+    const key = JSON.stringify([spare.map(c => [c.id, c.boost, c.shape, c.rotation, elsewhere.get(c.id)]), cap, known, state.technology]);
     if (key === lastMerges) return;
     lastMerges = key;
     const pct = (boost) => Auto9Sim.percent(boost, state.technology);
@@ -940,9 +950,10 @@ function renderMerges() {
     const kept = spare.filter(c => !merged.has(c)).sort((a, b) => b.boost - a.boost);
     const rule = `A merge turns three chips into one with a random shape; its % follows the three's average, up to the story's cap of ${pct(cap)}%${known ? '' : ' (late game assumed: load a save or go live for yours)'}, so it's only suggested when it should beat the best of the three.`;
     const keptNote = kept.length ? ` Better kept: ${kept.map(c => `${pct(c.boost)}%`).join(', ')}.` : '';
+    const what = `not on your active board (${boardLabel(boards.get(active) || board()).toLowerCase()}) or a board you're planning; chips on other boards count`;
     $('merge-note').textContent = spare.length < 3
-        ? `Merging takes three spare chips (on none of your boards, plans included); you have ${spare.length}.`
-        : `${spare.length} spare chips (on none of your boards, plans included): ${groups.length ? `${groups.length} merge${groups.length === 1 ? '' : 's'} worth it` : 'no merge is worth it'}. ${rule}${keptNote}`;
+        ? `Merging takes three spare chips (${what}); you have ${spare.length}.`
+        : `${spare.length} spare chips (${what}): ${groups.length ? `${groups.length} merge${groups.length === 1 ? '' : 's'} worth it` : 'no merge is worth it'}. ${rule}${keptNote}`;
     $('merges').replaceChildren(...groups.map(three => {
         const outcomes = Auto9Sim.mergeOutcomes(three.map(c => c.boost), cap);
         const best = three[0].boost;
@@ -950,12 +961,14 @@ function renderMerges() {
         const better = outcomes.reduce((a, [b, p]) => a + (b > best ? p : 0), 0);
         const lo = pct(outcomes[0][0]), hi = pct(outcomes.at(-1)[0]);
         const verdict = better > 0.999 ? 'always beats the best of the three' : `beats the best of the three ${Math.round(better * 100)}% of the time`;
+        const from = three.filter(c => elsewhere.has(c.id)).map(c => `${pct(c.boost)}% off ${elsewhere.get(c.id).map(id => boardLabel(boards.get(id)).toLowerCase()).join(', ')}`);
         return el('li', { title: three.map(c => `${SHAPE_NAMES[c.shape]} chip, ${pct(c.boost)}%`).join('\n') },
             ...three.map(c => chipCanvas(c, 56)),
             el('span', { className: 'merge-result' },
                 el('strong', { textContent: `→ ${lo === hi ? lo : `${lo}–${hi}`}%` }),
                 el('span', { textContent: `average ${mean.toFixed(1)}%` }),
-                el('span', { className: better > 0.999 ? 'merge-verdict good' : 'merge-verdict', textContent: verdict })));
+                el('span', { className: better > 0.999 ? 'merge-verdict good' : 'merge-verdict', textContent: verdict }),
+                ...(from.length ? [el('span', { className: 'merge-verdict', textContent: `takes the ${from.join('; ')}` })] : [])));
     }));
 }
 
@@ -1166,9 +1179,9 @@ async function importSave(file) {
 
 // A save's or the running game's boards, chips and Technology into the planner, as the game has
 // them; custom chips stay. s: { level, boards: id -> [{ slot, chipId }], chips, technology,
-// activeBoard }. A save replaces every board's layout; the running game (keepPlans) leaves your
-// planned boards alone, unless the game now has the planned layout, which ends the plan.
-// Returns the boards this planner knows.
+// activeBoard, showActive (default true: show that board) }. A save replaces every board's
+// layout; the running game (keepPlans) leaves your planned boards alone, unless the game now has
+// the planned layout, which ends the plan. Returns the boards this planner knows.
 function applyLoadout(s, name, keepPlans = false) {
     if (!keepPlans) stopOptimize();
     const known = Object.keys(s.boards).filter(id => boards.has(id));
@@ -1179,8 +1192,8 @@ function applyLoadout(s, name, keepPlans = false) {
         delete state.planned[id];
     }
     if (s.technology !== null) state.technology = s.technology;
-    if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
-    state.save = { name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
+    if (s.showActive !== false && s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
+    state.save = { name, level: s.level, owned: known, active: boards.has(s.activeBoard) ? s.activeBoard : null, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };
     return known;
 }
 
