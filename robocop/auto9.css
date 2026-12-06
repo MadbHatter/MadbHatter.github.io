@@ -439,11 +439,26 @@ body.dragging * {
     background: var(--bg-raised);
     font-size: 13px;
     pointer-events: none;
+    max-height: 60%;
+    overflow-y: auto;
 }
 
 .map-tip strong {
     display: block;
     margin-bottom: 2px;
+    color: var(--fg);
+}
+
+/* Markers lying on top of each other share one tooltip, one entry each. */
+.map-tip .tip-count {
+    margin-bottom: 4px;
+    font-size: 12px;
+}
+
+.map-tip .tip-item + .tip-item {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
 }
 
 .map-tip div {
