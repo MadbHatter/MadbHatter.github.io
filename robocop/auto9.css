@@ -902,6 +902,28 @@ body.dragging * {
     margin-bottom: 26px; /* room for the titles of the panes below */
 }
 
+/* Collapsible from its title on the border; closed, only the title's strip is left. */
+.help > summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.help > summary::-webkit-details-marker {
+    display: none;
+}
+
+.help > summary::before {
+    content: "▾ ";
+}
+
+.help:not([open]) > summary::before {
+    content: "▸ ";
+}
+
+.help:not([open]) {
+    padding-bottom: 4px;
+}
+
 .help p {
     margin: 0 0 8px;
     font-size: 14px;

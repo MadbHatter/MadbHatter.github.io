@@ -60,6 +60,7 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // liveFollow: with live game on, switch the map to where the player is and keep them in view.
 // liveCenter: the map's "keep me centered" button, on.
 // liveLoadout: with live game on, take the boards and chips from the running game.
+// helpOpen: the help box at the top ("where is my save?", live game) is open.
 const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'planned', 'save', 'required', 'collected'];
 const freshGame = (game) => ({
     boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
@@ -82,6 +83,7 @@ const state = {
     liveFollow: true,
     liveCenter: false,
     liveLoadout: true,
+    helpOpen: true,
 };
 // openMissions: missions expanded on the missions tab
 // scrollToSave: the missions page still has to scroll to the save's mission
@@ -128,6 +130,7 @@ function load() {
         state.liveFollow = saved.liveFollow !== false;
         state.liveCenter = saved.liveCenter === true;
         state.liveLoadout = saved.liveLoadout !== false;
+        state.helpOpen = saved.helpOpen !== false;
     } catch { /* corrupt or blocked storage: start fresh */ }
 }
 
@@ -1267,6 +1270,8 @@ scrollToSaveMission();
 selectMapMission(saveMission() || gameData().missions[0]);
 $('live-follow').checked = state.liveFollow;
 $('live-loadout').checked = state.liveLoadout;
+$('help').open = state.helpOpen;
+$('help').addEventListener('toggle', () => { state.helpOpen = $('help').open; persist(); });
 mapViewer.setLocked(state.liveCenter);
 Auto9Live.restore().then(r => { if (r === 'ask') liveStatus('ask'); });
 new ResizeObserver(() => { if (geo) drawBoard(); }).observe($('canvas-wrap'));
