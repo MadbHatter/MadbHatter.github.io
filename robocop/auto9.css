@@ -523,6 +523,7 @@ body.dragging * {
 .mk-safe { --c: #b8c4d0; border-radius: 2px; }
 .mk-stash { --c: #ff9e64; }
 .mk-quest { --c: #ff79c6; }
+.mk-note { --c: #e8e4d8; border-radius: 1px; width: 10px; height: 13px; } /* a sheet of paper */
 .mk-weapon { --c: var(--danger); width: 10px; height: 10px; }
 .mk-evidence { --c: #e5c07b; width: 10px; height: 10px; }
 .mk-battery { --c: #56b6c2; width: 10px; height: 10px; }

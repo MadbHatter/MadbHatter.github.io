@@ -55,6 +55,7 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // gameChosen: the game was picked by hand, so a save of the other game asks before switching.
 // optimize: stat weights (0-5) and the no-penalty switch, shared by both games.
 // mapKinds: marker kinds shown on mission maps, shared by both games.
+// mapKindsSeen: every kind the legend offered, so kinds added later start at their default.
 // collected: ids ("i") of map markers marked as collected, per game.
 // hideCollected: leave collected markers off the maps, shared by both games.
 // liveFollow: with live game on, switch the map to where the player is and keep them in view.
@@ -79,6 +80,7 @@ const state = {
     stashed: {},
     optimize: { weights: Object.fromEntries(Auto9Sim.STATS.map(s => [s, 1])), noPenalty: false },
     mapKinds: Auto9Map.KINDS.filter(([, , on]) => on).map(([id]) => id),
+    mapKindsSeen: Auto9Map.KINDS.map(([id]) => id),
     hideCollected: false,
     liveFollow: true,
     liveCenter: false,
@@ -125,7 +127,11 @@ function load() {
             for (const s of Auto9Sim.STATS) if (Number.isInteger(o.weights?.[s]) && o.weights[s] >= 0 && o.weights[s] <= 5) state.optimize.weights[s] = o.weights[s];
             state.optimize.noPenalty = o.noPenalty === true;
         }
-        if (Array.isArray(saved.mapKinds)) state.mapKinds = saved.mapKinds.filter(k => Auto9Map.KINDS.some(([id]) => id === k));
+        if (Array.isArray(saved.mapKinds)) {
+            // Kinds added since (notes came after the rest) start as they would by default.
+            const seen = new Set(Array.isArray(saved.mapKindsSeen) ? saved.mapKindsSeen : Auto9Map.KINDS.map(([id]) => id).filter(id => id !== 'note'));
+            state.mapKinds = Auto9Map.KINDS.filter(([id, , on]) => (seen.has(id) ? saved.mapKinds.includes(id) : on)).map(([id]) => id);
+        }
         state.hideCollected = saved.hideCollected === true;
         state.liveFollow = saved.liveFollow !== false;
         state.liveCenter = saved.liveCenter === true;
@@ -534,7 +540,7 @@ function onLive(data) {
     const loot = {};
     for (const actor of data.taken) loot[liveId(actor)] = true;
     for (const actor of data.left || []) loot[liveId(actor)] = false;
-    const { changed } = applyCollected(loot, Array.isArray(data.boards) ? new Set(data.boards) : null);
+    const { changed } = applyCollected(loot, Array.isArray(data.boards) ? new Set(data.boards) : null, Array.isArray(data.notes) ? new Set(data.notes) : null);
     if (changed) persist();
     const map = gameData().maps[data.level];
     if (follow && map && data.player) {
@@ -1200,20 +1206,22 @@ function applyLoadout(s, name, keepPlans = false) {
 // The save's word on the map markers it knows (see applyCollected). Returns how many of this
 // game's markers the save counts as collected.
 function importCollected(s) {
-    return applyCollected(s.loot, new Set(Object.keys(s.boards))).collected;
+    return applyCollected(s.loot, new Set(Object.keys(s.boards)), s.notes ? new Set(s.notes) : null).collected;
 }
 
 // A source's word (a save or the running game) on the map markers it knows: loot, containers,
-// safes and training disks (loot: marker id -> taken) and, given the owned boards, board pickups.
-// Marks on markers it says nothing about stay. Returns how many of this game's markers it counts
-// as collected, and whether any mark changed.
-function applyCollected(loot, owned) {
+// safes and training disks (loot: marker id -> taken), given the owned boards board pickups, and
+// given the notes read (their DT_Indexes rows, which the game keeps for the whole story) every
+// note. Marks on markers it says nothing about stay. Returns how many of this game's markers it
+// counts as collected, and whether any mark changed.
+function applyCollected(loot, owned, notes = null) {
     const says = new Map();
     for (const map of Object.values(gameData().maps)) {
         for (const f of map.floors) {
             for (const mk of f.markers) {
                 if (mk.k === 'objective') continue;
                 if (mk.k === 'board' && mk.b) { if (owned) says.set(mk.i, owned.has(mk.b)); }
+                else if (mk.k === 'note' && mk.n) { if (notes) says.set(mk.i, notes.has(mk.n)); }
                 else if (mk.i in loot) says.set(mk.i, loot[mk.i]);
             }
         }
