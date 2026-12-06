@@ -12,7 +12,7 @@
     <!-- ?v= makes browsers fetch matching copies of this app's files after an update (GitHub Pages
          lets each file be cached for 10 minutes on its own). Raise it with every change to them;
          app.js passes it on to the optimizer worker. -->
-    <link href="auto9.css?v=23" rel="stylesheet">
+    <link href="auto9.css?v=24" rel="stylesheet">
 </head>
 
 <body>
@@ -150,6 +150,7 @@
                     <div class="live-bar">
                         <button type="button" class="btn small" id="live-button">live map</button>
                         <label class="check"><input type="checkbox" id="live-follow" checked> follow me</label>
+                        <label class="check" title="take the boards, chips and Technology from the running game, as loading a save would"><input type="checkbox" id="live-loadout" checked> sync boards &amp; chips</label>
                         <span class="live-status" id="live-status" role="status">off</span>
                         <button type="button" class="btn small" id="live-folder" hidden>pick another folder</button>
                         <input type="file" id="live-file" accept=".json,application/json" hidden>
@@ -157,7 +158,8 @@
                     <details class="hint live-help">
                         <summary>live map: setting it up</summary>
                         <p>While you play, the map can show where you are, switch to your area and floor, and mark
-                            items collected as you pick them up. It needs a small game mod.</p>
+                            items collected as you pick them up, and the planner takes your boards, chips and
+                            Technology straight from the game (no save to load). It needs a small game mod.</p>
                         <ol>
                             <li>Install <a href="https://github.com/UE4SS-RE/RE-UE4SS/releases">UE4SS</a>: unpack
                                 its zip into the game's <code>Game\Binaries\Win64</code> folder (in Steam: right-click
@@ -202,13 +204,13 @@
         </form>
     </dialog>
 
-    <script src="data.js?v=23"></script>
-    <script src="sim.js?v=23"></script>
-    <script src="save.js?v=23"></script>
-    <script src="render.js?v=23"></script>
-    <script src="maps.js?v=23"></script>
-    <script src="live.js?v=23"></script>
-    <script src="app.js?v=23"></script>
+    <script src="data.js?v=24"></script>
+    <script src="sim.js?v=24"></script>
+    <script src="save.js?v=24"></script>
+    <script src="render.js?v=24"></script>
+    <script src="maps.js?v=24"></script>
+    <script src="live.js?v=24"></script>
+    <script src="app.js?v=24"></script>
 </body>
 
 </html>
