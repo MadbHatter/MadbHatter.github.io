@@ -128,3 +128,21 @@ test('leaves no free chip unplaced, even for stats weighted 0', () => {
         }
     }
 });
+
+const layoutKey = (list) => list.map(p => `${p.slot}:${p.chipId}`).sort().join(',');
+
+test('keeps a best layout as it is, and keeping never costs score', () => {
+    // Every chip also in each other rotation at the same boost: plenty of equally good swaps.
+    const chips = CHIPS.flatMap(c => [0, 1, 2, 3].map(rotation => ({ ...c, id: rotation === c.rotation ? c.id : `${c.id}r${rotation}`, rotation })));
+    const b = board('Tier4_2');
+    const best = solve(b, chips, { weights: EVEN, timeLimitMs: 60000 });
+    assert.ok(best.complete);
+    // Same chips in another order (other groups, other first ids), with the best layout on the board.
+    const again = solve(b, [...chips].reverse(), { weights: EVEN, current: best.placements, timeLimitMs: 60000 });
+    assert.ok(near(again.score, best.score));
+    assert.strictEqual(layoutKey(again.placements), layoutKey(best.placements));
+    // A poor layout on the board doesn't hold the optimizer back.
+    const poor = best.placements.map((p, i, all) => ({ slot: p.slot, chipId: all[(i + 1) % all.length].chipId }));
+    const better = solve(b, chips, { weights: EVEN, current: poor, timeLimitMs: 60000 });
+    assert.ok(near(better.score, best.score));
+});
