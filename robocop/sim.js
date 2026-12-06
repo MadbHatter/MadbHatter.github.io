@@ -148,13 +148,39 @@ const Auto9Sim = (() => {
         return [...chance].sort((a, b) => a[0] - b[0]);
     }
 
+    // Which spare chips to merge (`boosts` of chips on no board): index triples, best first. A
+    // merge uses up three chips for one, so it's only worth it when the result should beat the
+    // best of the three: on average, and in at least 3 rolls out of 4 (a coin flip that may cost
+    // two good chips isn't). Close boosts merge best (the result follows the average), so the
+    // candidates are three neighbors in boost order; the one gaining the most goes first, until
+    // no merge is worth it. The other chips are better kept.
+    function planMerges(boosts, cap) {
+        const gain = (three) => {
+            const best = Math.max(...three.map(i => boosts[i]));
+            const outcomes = mergeOutcomes(three.map(i => boosts[i]), cap);
+            const beats = outcomes.reduce((a, [b, p]) => a + (b > best ? p : 0), 0);
+            return beats >= 0.75 - 1e-9 ? outcomes.reduce((a, [b, p]) => a + p * b, 0) - best : 0;
+        };
+        const rest = boosts.map((_, i) => i).sort((a, b) => boosts[a] - boosts[b]);
+        const plan = [];
+        for (;;) {
+            let best = null;
+            for (let i = 0; i + 3 <= rest.length; i++) {
+                const g = gain(rest.slice(i, i + 3));
+                if (g > 0 && (!best || g > best.g)) best = { i, g };
+            }
+            if (!best) return plan;
+            plan.push(rest.splice(best.i, 3));
+        }
+    }
+
     // Each stat's percent as the game's Auto-9 panel shows it, for a simulate() result.
     function stats(result, technology) {
         const pen = penaltyPoints(result);
         return Object.fromEntries(STATS.map(s => [s, percent(result.boosts[s], technology) - pen]));
     }
 
-    return { DIRS, OPPOSITE, STATS, SHAPES, connectors, neighbor, simulate, percent, penaltyPoints, stats, chipBoostRange, mergeOutcomes };
+    return { DIRS, OPPOSITE, STATS, SHAPES, connectors, neighbor, simulate, percent, penaltyPoints, stats, chipBoostRange, mergeOutcomes, planMerges };
 })();
 
 if (typeof module !== 'undefined') module.exports = Auto9Sim;

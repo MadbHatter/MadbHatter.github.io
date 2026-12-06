@@ -58,6 +58,24 @@ test('merging three chips: average + 2…5 as the floor, a roll up to the story 
     }
 });
 
+test('merges are only suggested when they should beat the best chip going in', () => {
+    // Plans come from the test's vm context; JSON copies them into this one for deepStrictEqual.
+    const plan = (boosts, cap) => JSON.parse(JSON.stringify(Sim.planMerges(boosts, cap)));
+    const boostsOf = (boosts, cap) => plan(boosts, cap).map(three => three.map(i => boosts[i]).sort((a, b) => a - b));
+    // Early (cap 15): 16 + 11 + 11 gives 15.6 on average, less than the 16 it uses up.
+    assert.deepStrictEqual(plan([16, 11, 11], 15), []);
+    // 18 + 17 + 12 early gives 17…20, 18.5 on average, but beats the 18 only half the time.
+    assert.deepStrictEqual(plan([18, 17, 12], 15), []);
+    assert.strictEqual(plan([18, 17, 12], 25).length, 1);
+    // Only the weakest three gain; the 16 isn't dragged into a losing merge.
+    const boosts = [16, 10, 11, 10, 11, 10];
+    assert.deepStrictEqual(boostsOf(boosts, 15), [[10, 10, 10]]);
+    // Late (cap 25) the same chips are all worth merging: two merges, every chip used once.
+    const late = plan(boosts, 25);
+    assert.strictEqual(late.length, 2);
+    assert.deepStrictEqual(late.flat().sort(), [0, 1, 2, 3, 4, 5]);
+});
+
 test('every board location and save level points at exactly one mission', () => {
     for (const game of games) {
         const names = new Set(game.missions.map(m => m.mission));
