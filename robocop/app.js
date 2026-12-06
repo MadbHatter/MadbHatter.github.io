@@ -47,7 +47,9 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // chips: { id, shape, rotation, boost, tier, custom? }. A chip's rotation is fixed when it
 //   drops; the game never turns it, so neither does this planner.
 // placements: boardId -> [{ slot, chipId }]
-// save: what the last loaded save said, for "back to save"
+// planned: boardId -> true for boards with your own layout (edited, optimized): live sync leaves
+//   their placements alone until the game has the same layout or you go back to the game's.
+// save: what the last loaded save (or the running game) said, for "back to save"
 // required: boardId -> perks the optimizer must power
 // These GAME_FIELDS belong to the game shown (state.game); the other game's wait in `stashed`.
 // gameChosen: the game was picked by hand, so a save of the other game asks before switching.
@@ -58,12 +60,13 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // liveFollow: with live game on, switch the map to where the player is and keep them in view.
 // liveCenter: the map's "keep me centered" button, on.
 // liveLoadout: with live game on, take the boards and chips from the running game.
-const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'save', 'required', 'collected'];
+const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'planned', 'save', 'required', 'collected'];
 const freshGame = (game) => ({
     boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
     technology: 10,
     chips: [],
     placements: {},
+    planned: {},
     save: null,
     required: {},
     collected: [],
@@ -95,6 +98,7 @@ function readGame(saved, game) {
     if (Number.isInteger(saved.technology)) out.technology = saved.technology;
     if (Array.isArray(saved.chips)) out.chips = saved.chips.filter(c => c && typeof c.id === 'string' && Auto9Sim.SHAPES[c.shape] && Number.isInteger(c.rotation) && Number.isFinite(c.boost));
     if (saved.placements && typeof saved.placements === 'object') out.placements = saved.placements;
+    if (saved.planned && typeof saved.planned === 'object') out.planned = saved.planned;
     if (saved.save && typeof saved.save === 'object') out.save = saved.save;
     if (saved.required && typeof saved.required === 'object') out.required = saved.required;
     if (Array.isArray(saved.collected)) out.collected = saved.collected.filter(id => typeof id === 'string');
@@ -144,9 +148,21 @@ function placedChips() {
     return map;
 }
 
+// Your edits make a board's layout your plan (see state.planned).
 function setPlacements(list) {
     state.placements[state.boardId] = list;
+    state.planned[state.boardId] = true;
     persist();
+}
+
+// Two layouts with the same chips in the same slots.
+const layoutKey = (list) => (list || []).map(p => `${p.slot}:${p.chipId}`).sort().join(',');
+
+// Slots where `a` and `b` hold different chips (or one of them none).
+function layoutChanges(a, b) {
+    const chips = (list) => new Map((list || []).map(p => [p.slot, p.chipId]));
+    const x = chips(a), y = chips(b);
+    return new Set([...x.keys(), ...y.keys()].filter(slot => x.get(slot) !== y.get(slot))).size;
 }
 
 // ---- board drawing ----
@@ -622,22 +638,23 @@ $('live-loadout').addEventListener('change', () => {
 });
 
 // The running game's boards and chips (the mod's "loadout"), applied like a save load whenever
-// they change there; in between, planning on the boards stays as it is.
+// they change there, except on boards you're planning (see applyLoadout).
 let lastLiveLoadout = null;
 function applyLiveLoadout(data) {
     const l = data.loadout;
     if (!state.liveLoadout || !l) return;
     const key = JSON.stringify(l);
     if (key === lastLiveLoadout) return;
+    const previous = lastLiveLoadout && JSON.parse(lastLiveLoadout);
     lastLiveLoadout = key;
     applyLoadout({
         level: data.level,
         boards: Object.fromEntries(Object.entries(l.boards).map(([id, slots]) => [id, slots.map(([slot, chipId]) => ({ slot, chipId }))])),
         chips: l.chips.filter(([, shape]) => Auto9Sim.SHAPES[shape]).map(([id, shape, rotation, boost, tier]) => ({ id, shape, rotation, boost, tier })),
         technology: l.technology,
-        activeBoard: l.active,
-    }, 'the running game');
-    ui.picked = ui.selected = null;
+        // Only a switch in the game moves the planner to that board, not every pickup.
+        activeBoard: previous && previous.active === l.active ? null : l.active,
+    }, 'the running game', true);
     persist();
     renderBoardSelect();
     $('technology').value = state.technology;
@@ -656,7 +673,16 @@ function render() {
     const hasChip = sel && placedChips().has(sel.index);
     $('selection').textContent = describe(sel);
     $('remove').disabled = !hasChip;
-    $('revert').hidden = !(state.save && state.save.boards[state.boardId]);
+    const game = state.save && state.save.boards[state.boardId];
+    const source = state.save && state.save.name === 'the running game' ? 'game' : 'save';
+    $('revert').hidden = !game;
+    $('revert').textContent = `back to ${source}`;
+    $('plan-status').hidden = !game;
+    if (game) {
+        const changes = layoutChanges(placements(), game);
+        $('plan-status').textContent = !state.planned[state.boardId] ? `as in the ${source}`
+            : changes ? `your plan · ${changes === 1 ? '1 slot differs' : `${changes} slots differ`} from the ${source}` : `your plan · same as the ${source}`;
+    }
 }
 
 // ---- editing ----
@@ -806,7 +832,9 @@ document.addEventListener('keydown', (e) => {
 $('remove').addEventListener('click', () => { removeChip(ui.selected); render(); });
 $('clear').addEventListener('click', () => { setPlacements([]); ui.selected = null; render(); });
 $('revert').addEventListener('click', () => {
-    setPlacements(state.save.boards[state.boardId].map(p => ({ ...p })));
+    state.placements[state.boardId] = state.save.boards[state.boardId].map(p => ({ ...p }));
+    delete state.planned[state.boardId];
+    persist();
     ui.selected = null;
     render();
 });
@@ -1068,12 +1096,18 @@ async function importSave(file) {
 
 // A save's or the running game's boards, chips and Technology into the planner, as the game has
 // them; custom chips stay. s: { level, boards: id -> [{ slot, chipId }], chips, technology,
-// activeBoard }. Returns the boards this planner knows.
-function applyLoadout(s, name) {
-    stopOptimize();
+// activeBoard }. A save replaces every board's layout; the running game (keepPlans) leaves your
+// planned boards alone, unless the game now has the planned layout, which ends the plan.
+// Returns the boards this planner knows.
+function applyLoadout(s, name, keepPlans = false) {
+    if (!keepPlans) stopOptimize();
     const known = Object.keys(s.boards).filter(id => boards.has(id));
     state.chips = [...state.chips.filter(c => c.custom), ...s.chips];
-    for (const id of known) state.placements[id] = s.boards[id];
+    for (const id of known) {
+        if (keepPlans && state.planned[id] && layoutKey(state.placements[id]) !== layoutKey(s.boards[id])) continue;
+        state.placements[id] = s.boards[id];
+        delete state.planned[id];
+    }
     if (s.technology !== null) state.technology = s.technology;
     if (s.activeBoard && boards.has(s.activeBoard)) state.boardId = s.activeBoard;
     state.save = { name, level: s.level, owned: known, boards: Object.fromEntries(known.map(id => [id, s.boards[id]])) };

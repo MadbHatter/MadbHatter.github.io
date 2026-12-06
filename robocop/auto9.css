@@ -62,7 +62,7 @@ input[type="number"] {
 
 .layout {
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr) 280px;
+    grid-template-columns: 260px minmax(0, 1fr) 280px;
     gap: 16px;
     align-items: start;
 }
@@ -79,6 +79,15 @@ input[type="number"] {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
     gap: 6px;
+}
+
+/* Next to the board, a long chip list scrolls by itself instead of pushing the stats far down. */
+@media (min-width: 1001px) {
+    .inventory .chip-grid {
+        max-height: min(70vh, 720px);
+        overflow-y: auto;
+        padding-right: 4px;
+    }
 }
 
 .chip-btn {
@@ -188,6 +197,13 @@ body.dragging * {
     flex: 1;
 }
 
+/* Whether this board follows the game (or save) or is your own plan, and how far apart they are. */
+.plan-status {
+    margin-left: 6px;
+    color: var(--fg-muted);
+    font-size: 13px;
+}
+
 .btn:disabled {
     opacity: .4;
     cursor: default;
@@ -279,8 +295,42 @@ body.dragging * {
     display: none;
 }
 
-.side > .pane + .pane {
-    margin-top: 28px;
+/* Chips | board | optimize, and the Auto-9 stats across the whole width below them. */
+.layout > .stats {
+    grid-column: 1 / -1;
+}
+
+.stats .stat-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 0 28px;
+}
+
+.stats-more {
+    display: grid;
+    grid-template-columns: auto minmax(0, 2fr) minmax(0, 1fr);
+    gap: 8px 36px;
+    align-items: start;
+    margin-top: 6px;
+}
+
+.stats-more .tech {
+    margin-top: 0;
+}
+
+@media (max-width: 1000px) {
+    /* One column: the stats right under the board, the optimizer last. */
+    .layout > .stats {
+        order: 1;
+    }
+
+    .layout > .optimize {
+        order: 2;
+    }
+
+    .stats-more {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 /* ---- missions ---- */
