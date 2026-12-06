@@ -938,10 +938,10 @@ function renderMerges() {
         const verdict = better > 0.999 ? 'always beats the best of the three'
             : better < 0.001 ? 'never beats the best of the three' : `beats the best of the three ${Math.round(better * 100)}% of the time`;
         return el('li', { title: three.map(c => `${SHAPE_NAMES[c.shape]} chip, ${pct(c.boost)}%`).join('\n') },
-            ...three.map(c => chipCanvas(c, 34)),
+            ...three.map(c => chipCanvas(c, 56)),
             el('span', { className: 'merge-result' },
                 el('strong', { textContent: `→ ${lo === hi ? lo : `${lo}–${hi}`}%` }),
-                ` avg ${mean.toFixed(1)}%`,
+                el('span', { textContent: `average ${mean.toFixed(1)}%` }),
                 el('span', { className: better > 0.999 ? 'merge-verdict good' : 'merge-verdict', textContent: verdict })));
     }));
 }
