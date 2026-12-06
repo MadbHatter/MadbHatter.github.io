@@ -1,7 +1,7 @@
 // Reads a RoboCop: Rogue City or Unfinished Business save (.sav) and pulls out what the Auto-9
 // planner needs: owned boards with their chip placements, the chip inventory, the Technology
 // skill, which map items (loot, containers, safes, training disks) are picked up or opened, and
-// which notes are read.
+// which notes are read and how far each quest got.
 // No DOM here, so the same file runs in the page and under `node --test`.
 //
 // File layout:
@@ -141,14 +141,20 @@ const Auto9Save = (() => {
         }
     }
 
-    // 1 = reference by path; 0 = object stored inline (class, package, its properties).
+    // 1 = reference by path; 0 = object stored inline (class, package, property size, 0, its
+    // properties). Some objects (quests) keep more data after their properties, so the size
+    // decides where the next value starts.
     function readObject(r) {
         if (r.i32() === 1) return { path: r.str() };
         const cls = r.str();
         if (!cls) return null;
         const pkg = r.str();
-        r.i32(); r.i32(); // property size, 0
-        return { class: cls, package: pkg, props: readObjectProps(r) };
+        const size = r.i32();
+        r.i32();
+        const start = r.pos;
+        const props = readObjectProps(r);
+        r.pos = start + size;
+        return { class: cls, package: pkg, props };
     }
 
     // An object's properties. UE 5.4 (format 10) starts them with a serialization control byte.
@@ -234,6 +240,7 @@ const Auto9Save = (() => {
         const progression = child('PlayerProgressionManager');
         const backpack = child('Backpack');
         if (!progression || !backpack) throw new Error('save has no player data');
+        const objectives = child('ObjectivesManager');
 
         const ppm = recordProps(data, progression);
         const bag = recordProps(data, backpack);
@@ -274,7 +281,23 @@ const Auto9Save = (() => {
             chips,
             loot: loot(data, all),
             notes: Array.isArray(notes) ? notes.filter(n => typeof n === 'string') : [],
+            quests: objectives ? questsOf(recordProps(data, objectives).Objectives) : {},
         };
+    }
+
+    // The quests started so far, quest id (its class without _C, as the map data names it) ->
+    // { state: 'Inactive' | 'Active' | 'Completed' | 'Failed', stage, history: stages passed }.
+    function questsOf(objectives) {
+        const out = {};
+        for (const o of objectives || []) {
+            if (!o || !o.class || !o.props) continue;
+            out[o.class.replace(/_C$/, '')] = {
+                state: enumValue(o.props.State) ?? 'Inactive', // enum default
+                stage: o.props.CurrentStage ?? 0,
+                history: Array.isArray(o.props.StagesHistory) ? o.props.StagesHistory : [],
+            };
+        }
+        return out;
     }
 
     // Decompresses a .sav file (Uint8Array).

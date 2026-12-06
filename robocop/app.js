@@ -57,12 +57,14 @@ const VERSION_QUERY = new URL(document.currentScript.src).search;
 // mapKinds: marker kinds shown on mission maps, shared by both games.
 // mapKindsSeen: every kind the legend offered, so kinds added later start at their default.
 // collected: ids ("i") of map markers marked as collected, per game.
+// quests: how far each started quest got, from the last save or the live game, per game (see
+//   Auto9Save's questsOf); marks quest targets done or current.
 // hideCollected: leave collected markers off the maps, shared by both games.
 // liveFollow: with live game on, switch the map to where the player is and keep them in view.
 // liveCenter: the map's "keep me centered" button, on.
 // liveLoadout: with live game on, take the boards and chips from the running game.
 // helpOpen: the help box at the top ("where is my save?", live game) is open.
-const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'planned', 'save', 'required', 'collected'];
+const GAME_FIELDS = ['boardId', 'technology', 'chips', 'placements', 'planned', 'save', 'required', 'collected', 'quests'];
 const freshGame = (game) => ({
     boardId: (auto9Data.games[game].boards.find(b => b.initial) || auto9Data.games[game].boards[0]).id,
     technology: 10,
@@ -72,6 +74,7 @@ const freshGame = (game) => ({
     save: null,
     required: {},
     collected: [],
+    quests: {},
 });
 const state = {
     game: GAMES[0],
@@ -107,6 +110,7 @@ function readGame(saved, game) {
     if (saved.save && typeof saved.save === 'object') out.save = saved.save;
     if (saved.required && typeof saved.required === 'object') out.required = saved.required;
     if (Array.isArray(saved.collected)) out.collected = saved.collected.filter(id => typeof id === 'string');
+    if (saved.quests && typeof saved.quests === 'object') out.quests = saved.quests;
     return out;
 }
 
@@ -350,7 +354,9 @@ function renderMissions() {
         ].filter(Boolean);
 
         const body = el('div', { className: 'mission-body' });
-        if (main.length) body.append(el('p', { className: 'muted', title: main.map(q => q.brief).join('\n\n'), textContent: `Story: ${main.map(q => q.name).join(', ')}` }));
+        // ✓ completed, ✗ failed, from the last save or the live game.
+        const questMark = (q) => ({ Completed: ' ✓', Failed: ' ✗' })[state.quests[q.id]?.state] || '';
+        if (main.length) body.append(el('p', { className: 'muted', title: main.map(q => q.brief).join('\n\n'), textContent: `Story: ${main.map(q => q.name + questMark(q)).join(', ')}` }));
         if (found.length) {
             body.append(el('ul', { className: 'mission-items' }, ...found.map(b => el('li', {},
                 el('button', { type: 'button', className: 'board-link', textContent: boardLabel(b) + (owned.has(b.id) ? ' ✓' : ''), onclick: () => openBoard(b.id) }),
@@ -361,7 +367,7 @@ function renderMissions() {
             const where = containers.map(([place, n]) => (n > 1 ? `${place} ×${n}` : place)).join(', ');
             body.append(el('p', { textContent: `${plural(count, 'OCP container')}: ${where}. Chips here: ${Auto9Sim.percent(lo, state.technology)}–${Auto9Sim.percent(hi, state.technology)}% at Technology ${state.technology}.` }));
         }
-        if (side.length) body.append(el('ul', { className: 'mission-items' }, ...side.map(q => el('li', { title: q.brief || '', textContent: `Side quest: ${q.name}` }))));
+        if (side.length) body.append(el('ul', { className: 'mission-items' }, ...side.map(q => el('li', { title: q.brief || '', textContent: `Side quest: ${q.name}${questMark(q)}` }))));
         if (other.length) body.append(el('p', { className: 'muted', textContent: `Also: ${other.map(q => q.name).join(', ')}.` }));
         if (!found.length && !count && !side.length) body.append(el('p', { className: 'muted', textContent: 'No boards, chips or side quests.' }));
 
@@ -415,11 +421,17 @@ function collectedSet() {
     return collectedCache.set;
 }
 
+// A quest target's progress ('done', 'current' or null; see Auto9Map.targetProgress).
+const questProgress = (m) => (m.k === 'objective' && m.q ? Auto9Map.targetProgress(m.q, state.quests) : null);
+// Collected, or for a quest target done. A quest target can be the same actor as an item; it
+// goes by its quest, the item by its mark.
+const markerDone = (m) => (m.k === 'objective' ? questProgress(m) === 'done' : collectedSet().has(m.i));
+
 const mapViewer = Auto9Map.create($('map-view'), {
     describe: describeMarker,
     collectable: (m) => m.k !== 'objective',
-    // A quest target can be the same actor as an item; only the item gets the mark.
-    collected: (m) => m.k !== 'objective' && collectedSet().has(m.i),
+    collected: markerDone,
+    current: (m) => questProgress(m) === 'current',
     onCollect: (m, on) => {
         state.collected = on ? [...state.collected, m.i] : state.collected.filter(i => i !== m.i);
         persist();
@@ -464,8 +476,7 @@ function renderMap(keepView = false) {
         $('map-legend').replaceChildren();
         return;
     }
-    const done = collectedSet();
-    const onMap = (mk) => kinds.has(mk.k) && !(state.hideCollected && done.has(mk.i));
+    const onMap = (mk) => kinds.has(mk.k) && !(state.hideCollected && markerDone(mk));
     const visible = (f) => f.markers.filter(onMap).length;
     $('map-floors').replaceChildren(...(map.floors.length > 1 ? map.floors : []).map((f, i) => {
         const b = choice(`floor ${i + 1}${visible(f) ? ` · ${visible(f)}` : ''}`, i === ui.map.floor, () => { ui.map.floor = i; renderMap(true); });
@@ -478,7 +489,7 @@ function renderMap(keepView = false) {
     const legend = Auto9Map.KINDS.map(([id, label]) => {
         const here = floor.markers.filter(mk => mk.k === id).length;
         const total = all.filter(mk => mk.k === id);
-        const got = total.filter(mk => done.has(mk.i)).length;
+        const got = total.filter(markerDone).length;
         const box = el('input', { type: 'checkbox', checked: kinds.has(id) });
         box.addEventListener('change', () => {
             state.mapKinds = Auto9Map.KINDS.map(([k]) => k).filter(k => (k === id ? box.checked : kinds.has(k)));
@@ -488,10 +499,10 @@ function renderMap(keepView = false) {
         const counts = map.floors.length > 1 ? `${here} / ${total.length}` : String(total.length);
         const item = el('label', { className: `check${total.length ? '' : ' none'}` }, box, el('span', { className: `mk mk-${id}` }),
             el('span', { textContent: label }), el('span', { className: 'count', textContent: counts + (got ? ` · ${got} ✓` : '') }));
-        item.title = `${map.floors.length > 1 ? `${here} on this floor, ` : ''}${total.length} on this map${got ? `, ${got} collected` : ''}`;
+        item.title = `${map.floors.length > 1 ? `${here} on this floor, ` : ''}${total.length} on this map${got ? `, ${got} ${id === 'objective' ? 'done' : 'collected'}` : ''}`;
         return item;
     });
-    const marked = all.filter(mk => done.has(mk.i)).length;
+    const marked = all.filter(markerDone).length;
     const hide = el('input', { type: 'checkbox', checked: state.hideCollected });
     hide.addEventListener('change', () => {
         state.hideCollected = hide.checked;
@@ -501,7 +512,7 @@ function renderMap(keepView = false) {
     $('map-legend').replaceChildren(
         ...(map.floors.length > 1 ? [el('p', { className: 'legend-head', textContent: 'this floor / whole map' })] : []),
         ...legend,
-        el('label', { className: 'check hide-collected' }, hide, el('span', { textContent: `hide collected (${marked} here)` })));
+        el('label', { className: 'check hide-collected' }, hide, el('span', { textContent: `hide collected & done (${marked} here)` })));
     mapViewer.show(floor, kinds, keepView, state.hideCollected);
     showPlayer();
 }
@@ -540,7 +551,18 @@ function onLive(data) {
     const loot = {};
     for (const actor of data.taken) loot[liveId(actor)] = true;
     for (const actor of data.left || []) loot[liveId(actor)] = false;
-    const { changed } = applyCollected(loot, Array.isArray(data.boards) ? new Set(data.boards) : null, Array.isArray(data.notes) ? new Set(data.notes) : null);
+    const marks = applyCollected(loot, Array.isArray(data.boards) ? new Set(data.boards) : null, Array.isArray(data.notes) ? new Set(data.notes) : null).changed;
+    // How far each quest got: [[id, state, stage, history]].
+    let questsChanged = false;
+    if (Array.isArray(data.quests)) {
+        const quests = Object.fromEntries(data.quests.map(([id, st, stage, history]) => [id, { state: st, stage, history }]));
+        if (JSON.stringify(quests) !== JSON.stringify(state.quests)) {
+            state.quests = quests;
+            questsChanged = true;
+            renderMissions();
+        }
+    }
+    const changed = marks || questsChanged;
     if (changed) persist();
     const map = gameData().maps[data.level];
     if (follow && map && data.player) {
@@ -1168,6 +1190,7 @@ async function importSave(file) {
         if (answer === 'switch') { switchGame(s.game); switched = true; }
     }
     const known = applyLoadout(s, file.name);
+    state.quests = s.quests;
     const marked = importCollected(s);
     const here = saveMission();
     if (here) ui.openMissions.add(here.mission);

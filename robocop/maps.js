@@ -30,10 +30,11 @@ const Auto9Map = (() => {
 
     // view: the clipping element; it gets the image, marker layer, zoom buttons and tooltip.
     // describe(marker) -> { title, lines[] } for the tooltip; collectable(marker) and
-    // collected(marker) -> bool; onCollect(marker, collected) when a mark changes; onLock(locked)
-    // when the "keep me centered" button turns on or off; actions(marker) -> [{ label, run }],
-    // more buttons for a pinned tooltip.
-    function create(view, { describe, collectable, collected, onCollect, onLock, actions = () => [] }) {
+    // collected(marker) -> bool (for a quest target: done); current(marker) -> bool, a quest
+    // target of the step its quest is on; onCollect(marker, collected) when a mark changes;
+    // onLock(locked) when the "keep me centered" button turns on or off; actions(marker) ->
+    // [{ label, run }], more buttons for a pinned tooltip.
+    function create(view, { describe, collectable, collected, current = () => false, onCollect, onLock, actions = () => [] }) {
         const inner = document.createElement('div');
         inner.className = 'map-inner';
         const img = document.createElement('img');
@@ -149,7 +150,7 @@ const Auto9Map = (() => {
             layer.replaceChildren(...shown.map((m, i) => {
                 const b = document.createElement('button');
                 b.type = 'button';
-                b.className = `mk mk-${m.k}${IMPORTANT.has(m.k) ? ' key' : ''}${m.h ? ' later' : ''}${collected(m) ? ' done' : ''}`;
+                b.className = `mk mk-${m.k}${IMPORTANT.has(m.k) ? ' key' : ''}${m.h ? ' later' : ''}${collected(m) ? ' done' : current(m) ? ' now' : ''}`;
                 b.style.left = `${m.u * 100}%`;
                 b.style.top = `${m.v * 100}%`;
                 b.dataset.i = i;
@@ -182,7 +183,8 @@ const Auto9Map = (() => {
             const part = Object.assign(document.createElement('div'), { className: 'tip-item' });
             part.append(Object.assign(document.createElement('strong'), { textContent: title }),
                 ...lines.map(line => Object.assign(document.createElement('div'), { textContent: line })));
-            if (collected(m)) part.append(Object.assign(document.createElement('div'), { className: 'done', textContent: 'Collected.' }));
+            if (collected(m)) part.append(Object.assign(document.createElement('div'), { className: 'done', textContent: m.k === 'objective' ? 'Done.' : m.k === 'note' ? 'Read.' : 'Collected.' }));
+            else if (current(m)) part.append(Object.assign(document.createElement('div'), { className: 'done', textContent: 'Your current step.' }));
             if (!pin) return part;
             // confirm: a label for a second click the action waits for (it disarms after 4 s).
             const button = (label, run, confirm) => {
@@ -381,7 +383,25 @@ const Auto9Map = (() => {
         return best;
     }
 
-    return { KINDS, create, toFloor, floorAt };
+    // A quest target's progress from the quests' state ({ id: { state, stage, history } }, as a
+    // save or the live game has them): 'done' once every quest it belongs to is completed or
+    // failed, or went through the target's stages and moved on; 'current' while one of them is
+    // active on one of its stages; null otherwise, or when a quest's state is unknown (not
+    // started). parts: the marker's q, [[quest id, stages]].
+    function targetProgress(parts, quests) {
+        let done = true, current = false;
+        for (const [id, stages] of parts) {
+            const q = quests[id];
+            if (!q) return null;
+            if (q.state === 'Active' && stages.includes(q.stage)) current = true;
+            const finished = q.state === 'Completed' || q.state === 'Failed';
+            const passed = stages.some(s => q.history.includes(s)) && !stages.includes(q.stage);
+            if (!finished && !passed) done = false;
+        }
+        return done ? 'done' : current ? 'current' : null;
+    }
+
+    return { KINDS, create, toFloor, floorAt, targetProgress };
 })();
 
 if (typeof module !== 'undefined') module.exports = Auto9Map;
