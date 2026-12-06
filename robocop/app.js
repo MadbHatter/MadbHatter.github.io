@@ -88,7 +88,8 @@ const state = {
 // map: the mission, area (level row) and floor index the missions page's map shows
 // live: the last live.json from the Auto9Live mod (see live.js), or null
 // command: the command sent to the mod that still waits for its answer ({ id, what }), or null
-const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true, map: { mission: null, row: null, floor: 0 }, live: null, command: null };
+// screen: the game's screen in the last live.json ("auto9" or "world"), or null
+const ui = { picked: null, selected: null, hover: null, openMissions: new Set(), scrollToSave: true, map: { mission: null, row: null, floor: 0 }, live: null, command: null, screen: null };
 
 // One game's fields from storage, checked against that game's boards.
 function readGame(saved, game) {
@@ -511,6 +512,13 @@ function onLive(data) {
     // Menus and loading levels have no map; only a mapped level of the other game switches.
     if (follow && data.game !== state.game && auto9Data.games[data.game]?.maps[data.level]) switchGame(data.game);
     ui.live = data;
+    // The game's screen: the Auto-9 upgrade screen shows the planner, playing shows the map.
+    // Only a change switches, so the other tab stays reachable meanwhile; the first report
+    // switches only to the planner.
+    if (follow && data.screen && data.screen !== ui.screen && (ui.screen || data.screen === 'auto9')) {
+        showPage(data.screen === 'auto9' ? '#planner' : '#missions');
+    }
+    ui.screen = data.screen;
     if (ui.command && data.command?.id === ui.command.id) {
         const { ok, message } = data.command;
         toast(ok ? `${ui.command.what}: ${message}.` : `Couldn't collect ${ui.command.what}: ${message}.`, !ok);
@@ -599,6 +607,7 @@ function liveStatus(status, detail) {
     $('live-folder').hidden = !on;
     if (status !== 'live') {
         ui.live = null;
+        ui.screen = null;
         mapViewer.setPlayer(null);
     }
     renderSaveLoading();
@@ -1222,6 +1231,12 @@ function showTab() {
         $(t.getAttribute('aria-controls')).hidden = !on;
     }
     scrollToSaveMission();
+}
+
+function showPage(hash) {
+    if (location.hash === hash) return;
+    history.replaceState(null, '', hash);
+    showTab();
 }
 
 tabs.forEach(t => t.addEventListener('click', (e) => {
