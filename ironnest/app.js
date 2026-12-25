@@ -186,11 +186,12 @@ function renderTargets() {
 
 const shellOf = (id) => G.SHELLS.find(s => s.id === id) || G.SHELLS[0];
 
-// The target's armour: what you picked for it, else a guess from its name (the game's armoured
-// targets are bunkers, pillboxes and armoured command posts).
+// The target's armour: what you picked for it, else a guess from its name. Armour 1 in the game's
+// missions: bunkers, pillboxes, armoured artillery and command posts, coastal batteries, the
+// Phantom Battery and HMS Rockingham (other targets of the same kind are sometimes armoured too).
 function armourOf(key) {
     if (key in state.armour) return state.armour[key];
-    return /bunker|pillbox|armou?red/i.test(model.names.get(key) || key) ? 1 : 0;
+    return /bunker|pillbox|armou?red|coastal|phantom|rockingham/i.test(model.names.get(key) || key) ? 1 : 0;
 }
 const fmtKm = (km) => `${km.toFixed(2)} km`;
 const fmtM = (km) => km >= 1 ? `${km.toFixed(2)} km` : `${Math.round(km * 1000)} m`;
