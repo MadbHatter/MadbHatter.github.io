@@ -15,14 +15,20 @@ const IronGeo = (() => {
     const MAX_CHARGES = 6;
     const MAX_ELEVATION = 60;
 
-    // Blast radius in km per shell (ShellDefinition.ImpactRadius). No shell or gun has any
-    // dispersion: a shell lands exactly where bearing and elevation put it.
+    // Per shell: blast radius in km (ShellDefinition.ImpactRadius) and the damage its impact does
+    // (the DamageEntity step of the shell's impact graph; SMK, STAR and TEAR have none). No shell or
+    // gun has any dispersion: a shell lands exactly where bearing and elevation put it.
     const SHELLS = [
-        ['HE', 0.25], ['AP', 0.15], ['APHE', 0.25], ['LE', 0.15], ['HCHE', 0.55], ['INCN', 0.25],
-        ['THRM', 0.35], ['FLCH', 0.62], ['PHGN', 0.62], ['CYAN', 0.75], ['WP', 0.75], ['SMK', 1.0],
-        ['STAR', 0.5], ['TEAR', 0.75], ['CLMN', 0.5], ['PRPG', 0.5], ['PLCM', 0.15], ['DRIL', 0.07],
-        ['EQKE', 0.55], ['ATMC', 3.0],
-    ].map(([id, radius]) => ({ id, radius }));
+        ['HE', 0.25, 1], ['AP', 0.15, 2], ['APHE', 0.25, 2], ['LE', 0.15, 1], ['HCHE', 0.55, 1],
+        ['INCN', 0.25, 1], ['THRM', 0.35, 1], ['FLCH', 0.62, 1], ['PHGN', 0.62, 2], ['CYAN', 0.75, 1],
+        ['WP', 0.75, 2], ['SMK', 1.0, 0], ['STAR', 0.5, 0], ['TEAR', 0.75, 0], ['CLMN', 0.5, 1],
+        ['PRPG', 0.5, 1], ['PLCM', 0.15, 1], ['DRIL', 0.07, 1], ['EQKE', 0.55, 2], ['ATMC', 3.0, 2],
+    ].map(([id, radius, damage]) => ({ id, radius, damage }));
+
+    // Damage a hit gets through to a target (EntityLocation.ApplyDamage): the shell's damage minus
+    // the target's armour comes off its health; at 0 the game counts the hit as blocked by armour.
+    // Most targets have 1 health, so anything that gets through destroys them.
+    const damageTo = (shell, armour) => Math.max(0, shell.damage - armour);
 
     const DEG = Math.PI / 180;
     const GRID_BODY = '([a-t])\\s*(10|[1-9])(?:(?:\\s+|\\s*[:,.\\-/]\\s*)([0-9])\\s*[:,.\\-/\\s]?\\s*([0-9]))?';
@@ -91,6 +97,6 @@ const IronGeo = (() => {
 
     return {
         COLS, ROWS, WIDTH, HEIGHT, KM_PER_CHARGE, MAX_CHARGES, MAX_ELEVATION, SHELLS, DEG, GRID_BODY,
-        parseGrid, formatGrid, bearing, distance, angleDiff, compass, minCharges, elevation,
+        parseGrid, formatGrid, bearing, distance, angleDiff, compass, minCharges, elevation, damageTo,
     };
 })();

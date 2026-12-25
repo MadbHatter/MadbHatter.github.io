@@ -19,7 +19,7 @@
     <link href="../assets/base.css?v=2" rel="stylesheet">
     <!-- ?v= makes browsers fetch matching copies of this tool's files after an update; raise it with
          every change to them. app.js passes it on to the solver worker. -->
-    <link href="ironnest.css?v=1" rel="stylesheet">
+    <link href="ironnest.css?v=2" rel="stylesheet">
 </head>
 
 <body>
@@ -87,14 +87,22 @@ Alpha:
                         <span class="label">target</span>
                         <select id="target"></select>
                     </label>
+                    <label class="field">
+                        <span class="label">shell</span>
+                        <select id="shell"></select>
+                    </label>
                     <div class="pick-row">
-                        <label class="field">
-                            <span class="label">shell</span>
-                            <select id="shell"></select>
-                        </label>
                         <label class="field">
                             <span class="label">charges</span>
                             <select id="charges"></select>
+                        </label>
+                        <label class="field">
+                            <span class="label">target armour</span>
+                            <select id="armour">
+                                <option value="0">0 (most)</option>
+                                <option value="1">1 (bunker)</option>
+                                <option value="2">2</option>
+                            </select>
                         </label>
                     </div>
                     <div id="solution" class="solution" aria-live="polite"></div>
@@ -174,6 +182,19 @@ Alpha:
                         sub-squares numbered 0-9 across and up. A point can be anywhere in its square: some missions
                         place points at random inside it.</li>
                     <li><b>Compass directions</b> come in 4, 8 or 16 points, i.e. ±45°, ±22.5° or ±11.25°.</li>
+                    <li><b>Armour stops weak shells outright.</b> A hit takes the shell's damage minus the target's
+                        armour off its health; at 0 nothing happens and the game logs the hit as blocked by armour.
+                        SMK, STAR and TEAR do no damage at all.</li>
+                    <li><b>What the missions' targets have</b> (338 of the 339 points the missions spawn; the other is a
+                        test point): nearly every target has 1 health and no armour, so any damaging shell destroys it
+                        in one hit. That includes tanks ("Enemy Armour"), anti-armour guns, machine guns, snipers,
+                        infantry and AA batteries: armour in a name doesn't mean armour 1. Armour 1, so only the damage 2 shells (AP, APHE,
+                        ATMC, EQKE, PHGN, WP) get through: bunkers and pillboxes, armoured artillery, armoured command
+                        bunkers, coastal batteries and HMS Rockingham, plus in some missions a field gun, FDC, field
+                        command, assembly area, the General or the King. The Phantom Battery has 4 health and armour 1:
+                        four damage 2 hits. The Sector AA Battery can't be destroyed (999999 health and armour), nor can
+                        reference points and waypoints. The game can make a target immune to particular shells, but no
+                        mission does.</li>
                     <li><b>The correction photo after a shot is randomised on purpose.</b> Its arrow points at the
                         target turned by a random angle up to your tier's limit (±42°, ±33°, ±20°, ±9°, ±3° or exact),
                         kept the same for that target. Its distance is a band (5, 3, 2, 1 or 0.5 km wide) or exact.</li>
@@ -185,11 +206,11 @@ Alpha:
 
             <div class="pane">
                 <h1 class="pane-title">shells</h1>
-                <p class="hint">Blast radius from the game's shell data. The hit chance counts a target position as hit
-                    when it's within this radius of the impact.</p>
+                <p class="hint">Blast radius and damage from the game's shell data. The hit chance counts a target
+                    position as hit when it's within this radius of the impact.</p>
                 <div class="table-wrap">
                     <table class="shell-table">
-                        <thead><tr><th>shell</th><th>blast radius</th></tr></thead>
+                        <thead><tr><th>shell</th><th>blast radius</th><th>damage</th><th>vs armour 1</th></tr></thead>
                         <tbody id="shell-table"></tbody>
                     </table>
                 </div>
@@ -205,10 +226,10 @@ Alpha:
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script src="geo.js?v=1"></script>
-    <script src="notes.js?v=1"></script>
-    <script src="solver.js?v=1"></script>
-    <script src="app.js?v=1"></script>
+    <script src="geo.js?v=2"></script>
+    <script src="notes.js?v=2"></script>
+    <script src="solver.js?v=2"></script>
+    <script src="app.js?v=2"></script>
 </body>
 
 </html>

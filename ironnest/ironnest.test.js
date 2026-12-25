@@ -59,6 +59,15 @@ test('gun: elevation is linear in range, 5 km per charge, 60 degrees max', () =>
     assert.strictEqual(G.minCharges(30.01), null);
 });
 
+test('armour: only shells with more damage than the armour get through', () => {
+    const shell = (id) => G.SHELLS.find(s => s.id === id);
+    assert.strictEqual(G.damageTo(shell('HE'), 0), 1);
+    assert.strictEqual(G.damageTo(shell('HE'), 1), 0);
+    assert.strictEqual(G.damageTo(shell('AP'), 1), 1);
+    assert.strictEqual(G.damageTo(shell('STAR'), 0), 0);
+    same(G.SHELLS.filter(s => G.damageTo(s, 1)).map(s => s.id).sort(), ['AP', 'APHE', 'ATMC', 'EQKE', 'PHGN', 'WP']);
+});
+
 test('compass words get the width of the coarsest compass they can come from', () => {
     same(G.compass('N'), { bearing: 0, tol: 45 });
     same(G.compass('north-east'), { bearing: 45, tol: 22.5 });
