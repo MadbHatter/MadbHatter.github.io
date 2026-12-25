@@ -264,8 +264,13 @@ textarea[readonly] {
     margin-top: 28px;
 }
 
+.inline-select {
+    max-width: 100%;
+}
+
 .inline-select select {
-    max-width: 260px;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .color-use {
