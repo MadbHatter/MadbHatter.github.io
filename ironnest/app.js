@@ -39,7 +39,7 @@ AA:
 
 // ---- storage (best effort; private windows may block it) ----
 
-const state = { notes: null, gridMode: 'anywhere', slackDeg: 0, slackKm: 0, target: '', shell: 'HE', charges: 'auto' };
+const state = { notes: null, gridMode: 'anywhere', slackDeg: 0, slackKm: 0, target: '', shell: 'HE', charges: 'auto', armour: {} };
 
 function load() {
     try {
@@ -48,6 +48,9 @@ function load() {
         if (saved.gridMode === 'centre' || saved.gridMode === 'anywhere') state.gridMode = saved.gridMode;
         for (const k of ['slackDeg', 'slackKm']) if (Number.isFinite(saved[k]) && saved[k] >= 0) state[k] = saved[k];
         for (const k of ['target', 'shell', 'charges']) if (typeof saved[k] === 'string') state[k] = saved[k];
+        if (saved.armour && typeof saved.armour === 'object') {
+            for (const [k, v] of Object.entries(saved.armour)) if (Number.isInteger(v) && v >= 0 && v <= 2) state.armour[k] = v;
+        }
     } catch { /* ignore */ }
 }
 
@@ -182,6 +185,13 @@ function renderTargets() {
 }
 
 const shellOf = (id) => G.SHELLS.find(s => s.id === id) || G.SHELLS[0];
+
+// The target's armour: what you picked for it, else a guess from its name (the game's armoured
+// targets are bunkers, pillboxes and armoured command posts).
+function armourOf(key) {
+    if (key in state.armour) return state.armour[key];
+    return /bunker|pillbox|armou?red/i.test(model.names.get(key) || key) ? 1 : 0;
+}
 const fmtKm = (km) => `${km.toFixed(2)} km`;
 const fmtM = (km) => km >= 1 ? `${km.toFixed(2)} km` : `${Math.round(km * 1000)} m`;
 
@@ -216,9 +226,20 @@ function updateAim() {
         if (!gun.error) rows.push(['charges', String(gun.charges)], ['elevation', `${gun.elevation.toFixed(2)}°`]);
         const parts = [el('dl', { className: 'gun' }, ...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))];
         if (gun.error) parts.push(el('p', { className: 'error' }, gun.error));
+        const armour = armourOf(state.target);
+        $('armour').value = String(armour);
+        const through = G.damageTo(shell, armour);
+        if (!through) {
+            const better = G.SHELLS.filter(s => G.damageTo(s, armour) > 0).map(s => s.id);
+            const why = shell.damage
+                ? `its damage ${shell.damage} is stopped by armour ${armour}.`
+                : 'it does no damage.';
+            parts.push(el('p', { className: 'error' }, `${shell.id} can't hurt this target: ${why} `,
+                better.length ? `Shells that get through: ${better.join(', ')}.` : 'No shell gets through that much armour.'));
+        }
         const pct = Math.round(first.hit * 100);
-        parts.push(el('p', { className: `chance ${pct >= 90 ? 'good' : pct >= 50 ? 'fair' : 'poor'}` },
-            `hit chance ${pct}%`, el('span', { className: 'muted' }, ` with ${shell.id} (${fmtM(shell.radius)} blast)`)));
+        parts.push(el('p', { className: `chance ${!through ? 'poor' : pct >= 90 ? 'good' : pct >= 50 ? 'fair' : 'poor'}` },
+            `hit chance ${pct}%`, el('span', { className: 'muted' }, ` with ${shell.id} (${fmtM(shell.radius)} blast)${through ? '' : ', but no damage'}`)));
         if (target.status === 'conflict') parts.push(el('p', { className: 'error' }, 'The target\'s reports disagree, so this aims at the best guess. See the problems under the reports.'));
         parts.push(el('p', { className: 'muted' }, `9 in 10 of the target's possible positions are within ${fmtM(aimResult.spread)} of this aim.`));
 
@@ -604,13 +625,17 @@ function init() {
     $('grid-mode').value = state.gridMode;
     $('slack-deg').value = state.slackDeg;
     $('slack-km').value = state.slackKm;
-    $('shell').replaceChildren(...G.SHELLS.map(s => el('option', { value: s.id, textContent: `${s.id} · ${fmtM(s.radius)}` })));
+    $('shell').replaceChildren(...G.SHELLS.map(s => el('option', {
+        value: s.id,
+        textContent: `${s.id} · ${fmtM(s.radius)} blast · ${s.damage ? `damage ${s.damage}` : 'no damage'}`,
+    })));
     $('shell').value = shellOf(state.shell).id;
     $('charges').replaceChildren(el('option', { value: 'auto', textContent: 'auto (fewest)' }),
         ...Array.from({ length: G.MAX_CHARGES }, (_, i) => el('option', { value: String(i + 1), textContent: String(i + 1) })));
     $('charges').value = state.charges;
     $('shell-table').replaceChildren(...[...G.SHELLS].sort((a, b) => a.radius - b.radius)
-        .map(s => el('tr', {}, el('td', {}, s.id), el('td', {}, fmtM(s.radius)))));
+        .map(s => el('tr', {}, el('td', {}, s.id), el('td', {}, fmtM(s.radius)), el('td', {}, String(s.damage)),
+            el('td', { className: G.damageTo(s, 1) ? '' : 'no' }, !s.damage ? 'no damage' : G.damageTo(s, 1) ? 'gets through' : 'blocked'))));
 
     let timer;
     notes.addEventListener('input', () => {
@@ -632,6 +657,11 @@ function init() {
         });
     }
     $('target').addEventListener('change', (e) => { state.target = e.target.value; save(); updateAim(); });
+    $('armour').addEventListener('change', (e) => {
+        if (state.target) state.armour[state.target] = Number(e.target.value);
+        save();
+        updateAim();
+    });
     $('shell').addEventListener('change', (e) => { state.shell = e.target.value; save(); updateAim(); });
     $('charges').addEventListener('change', (e) => { state.charges = e.target.value; save(); updateAim(); });
     $('log-shot').addEventListener('click', logShot);
