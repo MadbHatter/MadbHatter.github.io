@@ -1,0 +1,289 @@
+/* IRON NEST fire control. Shared theme and components are in assets/base.css. */
+
+.shell.wide {
+    width: min(100% - 32px, 1700px);
+}
+
+/* Keep the path in one piece; the tabs wrap onto the next line on narrow screens. */
+.topbar .crumbs {
+    flex: 1 0 auto;
+    white-space: nowrap;
+}
+
+.layout {
+    display: grid;
+    grid-template-columns: minmax(280px, 1fr) minmax(0, 2.2fr) minmax(280px, 1fr);
+    gap: 0 16px;
+    align-items: start;
+}
+
+@media (max-width: 1200px) {
+    .layout {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .map-pane {
+        grid-column: 1 / -1;
+        grid-row: 1;
+    }
+}
+
+@media (max-width: 760px) {
+    .layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+textarea,
+select,
+input[type="number"] {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 14px;
+}
+
+textarea {
+    display: block;
+    resize: vertical;
+    line-height: 1.5;
+    white-space: pre;
+    overflow-wrap: normal;
+    overflow-x: auto;
+    tab-size: 4;
+}
+
+textarea:focus,
+select:focus,
+input:focus {
+    border-color: var(--accent);
+    outline: none;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.actions .muted {
+    font-size: 13px;
+}
+
+.problems {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+}
+
+.problems li {
+    margin-top: 6px;
+    padding: 6px 8px;
+    border-left: 2px solid var(--warn);
+    color: var(--warn);
+}
+
+.problems li.error {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.settings {
+    margin-top: 16px;
+}
+
+.settings > summary {
+    color: var(--fg-muted);
+    font-size: 14px;
+}
+
+.settings[open] > summary {
+    margin-bottom: 12px;
+}
+
+/* ---- map ---- */
+
+.map-wrap {
+    width: 100%;
+}
+
+#map {
+    display: block;
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    touch-action: none; /* drags pan the map instead of scrolling the page */
+    cursor: crosshair;
+}
+
+.readout {
+    min-height: 1.5em;
+    margin: 8px 0 0;
+    color: var(--fg);
+    font-size: 13px;
+}
+
+/* ---- firing solution ---- */
+
+.pick-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 10px;
+}
+
+.solution p {
+    margin: 8px 0;
+    font-size: 14px;
+}
+
+.gun {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 14px;
+    margin: 4px 0 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+}
+
+.gun dt {
+    color: var(--fg-muted);
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    align-self: center;
+}
+
+.gun dd {
+    margin: 0;
+    color: var(--accent);
+    font-size: 22px;
+    font-weight: 600;
+}
+
+.chance {
+    font-weight: 600;
+}
+
+.chance.good {
+    color: var(--accent);
+}
+
+.chance.fair {
+    color: var(--warn);
+}
+
+.chance.poor {
+    color: var(--danger);
+}
+
+.solution .error {
+    color: var(--danger);
+}
+
+.follow {
+    margin: 4px 0 8px;
+    padding-left: 22px;
+    font-size: 13px;
+    color: var(--fg-muted);
+}
+
+.sub {
+    margin: 22px 0 6px;
+    color: var(--accent);
+    font-size: 14px;
+}
+
+.table-wrap {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+th,
+td {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    color: var(--fg-muted);
+    font-weight: 600;
+}
+
+.points tbody tr {
+    cursor: pointer;
+}
+
+.points tbody tr:hover {
+    background: var(--selection);
+}
+
+.points .conflict td:last-child {
+    color: var(--danger);
+}
+
+.swatch {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+}
+
+.role-turret .swatch {
+    background: var(--accent);
+    border-radius: 1px;
+    transform: rotate(45deg);
+}
+
+.role-friend .swatch {
+    background: var(--accent-2);
+}
+
+.role-ref .swatch {
+    background: var(--warn);
+}
+
+.role-shot .swatch {
+    background: var(--fg-muted);
+}
+
+/* ---- reference ---- */
+
+#reference p,
+.facts {
+    max-width: 90ch;
+    line-height: 1.6;
+}
+
+.facts {
+    padding-left: 20px;
+}
+
+.facts li + li {
+    margin-top: 8px;
+}
+
+#reference code {
+    color: var(--accent);
+}
+
+.shell-table {
+    max-width: 320px;
+}

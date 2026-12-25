@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <meta name="description" content="IRON NEST: Heavy Turret Simulator fire control: type in spotter reports, see every place a target can be on the map, and get the bearing, charges and elevation with the best chance to hit.">
+    <title>IRON NEST Fire Control · bearing, elevation and target plotting</title>
+    <link rel="canonical" href="https://madbhatter.github.io/ironnest/">
+    <!-- Link previews (Steam, Discord, Reddit, chat apps). -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="MadbHatter">
+    <meta property="og:url" content="https://madbhatter.github.io/ironnest/">
+    <meta property="og:title" content="IRON NEST Fire Control">
+    <meta property="og:description" content="Type in spotter reports, see every place a target can be, and get the bearing, charges and elevation with the best chance to hit. Uses the game's own rounding rules.">
+    <meta name="twitter:card" content="summary">
+    <script src="../assets/crumbs.js" defer></script>
+    <link href="../assets/base.css?v=2" rel="stylesheet">
+    <!-- ?v= makes browsers fetch matching copies of this tool's files after an update; raise it with
+         every change to them. app.js passes it on to the solver worker. -->
+    <link href="ironnest.css?v=1" rel="stylesheet">
+</head>
+
+<body>
+    <main class="shell wide">
+        <header class="topbar">
+            <span class="crumbs prompt"><a href="../">~/madbhatter</a>/ironnest</span>
+            <nav class="tabs" role="tablist" aria-label="Sections">
+                <a class="tab" role="tab" id="tab-plot" href="#plot" aria-controls="plot">[1] plot</a>
+                <a class="tab" role="tab" id="tab-reference" href="#reference" aria-controls="reference">[2] reference</a>
+            </nav>
+        </header>
+
+        <section id="plot" class="panel" role="tabpanel" aria-labelledby="tab-plot">
+            <div class="layout">
+                <section class="pane notes-pane">
+                    <h1 class="pane-title">reports</h1>
+                    <p class="hint">One report per line, as the teleprinter prints it. A line with only a name and
+                        a colon starts that point's block. See [2] reference for every form.</p>
+                    <textarea id="notes" rows="20" spellcheck="false" autocomplete="off" aria-label="Reports"
+                        placeholder="Turret - B3 4:2
+Spotter#1 - H1 8:8
+Alpha:
+   Bearing 63° from Spotter#1
+   Distance 6.53km from Spotter#2"></textarea>
+                    <div class="actions">
+                        <button id="example" type="button" class="btn">load example</button>
+                        <button id="clear" type="button" class="btn">clear</button>
+                        <span class="muted" id="solve-status" role="status"></span>
+                    </div>
+                    <ul class="problems" id="problems" aria-live="polite"></ul>
+
+                    <details class="fold settings" id="settings">
+                        <summary>settings</summary>
+                        <label class="field">
+                            <span class="label">a point given by its 100 m square is</span>
+                            <select id="grid-mode">
+                                <option value="anywhere">anywhere in the square (safe)</option>
+                                <option value="centre">in the middle of the square</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="label">extra bearing margin, degrees</span>
+                            <input id="slack-deg" type="number" min="0" max="10" step="0.1" value="0">
+                        </label>
+                        <label class="field">
+                            <span class="label">extra distance margin, km</span>
+                            <input id="slack-km" type="number" min="0" max="2" step="0.01" value="0">
+                        </label>
+                        <p class="hint">Margins widen every report, for misread numbers or a measuring pencil that
+                            slipped. The game's own rounding is always allowed for.</p>
+                    </details>
+                </section>
+
+                <section class="pane map-pane">
+                    <h1 class="pane-title">map</h1>
+                    <div class="map-wrap"><canvas id="map" aria-label="Map with every possible position of each point"></canvas></div>
+                    <p class="readout" id="readout">&nbsp;</p>
+                    <p class="hint">Wheel or pinch to zoom, drag to move, double-click to see the whole map. Click to pin
+                        a point and read its bearing and distance from the turret, like the red pencil.</p>
+                </section>
+
+                <section class="pane fire-pane">
+                    <h1 class="pane-title">firing solution</h1>
+                    <label class="field">
+                        <span class="label">target</span>
+                        <select id="target"></select>
+                    </label>
+                    <div class="pick-row">
+                        <label class="field">
+                            <span class="label">shell</span>
+                            <select id="shell"></select>
+                        </label>
+                        <label class="field">
+                            <span class="label">charges</span>
+                            <select id="charges"></select>
+                        </label>
+                    </div>
+                    <div id="solution" class="solution" aria-live="polite"></div>
+                    <div class="actions">
+                        <button id="log-shot" type="button" class="btn primary" disabled>log this shot</button>
+                    </div>
+                    <p class="hint" id="log-hint">Logging adds the shot to the reports, so the correction photo's arrow
+                        and distance can narrow the target down.</p>
+
+                    <h2 class="sub">points</h2>
+                    <div class="table-wrap">
+                        <table class="points">
+                            <thead>
+                                <tr><th>point</th><th>where</th><th>within</th></tr>
+                            </thead>
+                            <tbody id="points"></tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+        </section>
+
+        <section id="reference" class="panel" role="tabpanel" aria-labelledby="tab-reference" hidden>
+            <div class="pane">
+                <h1 class="pane-title">writing reports</h1>
+                <p>Names can be anything that starts with a letter; case and spaces don't matter
+                    (<code>Spotter #1</code> is <code>spotter#1</code>). <code>Turret</code>, <code>Iron Nest</code> and
+                    <code>Nest</code> all mean your gun. A line with just <code>Name:</code> starts a block: the lines
+                    under it are about that point until the next block.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>line</th><th>means</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>Turret - B3 4:2</code><br><code>Spotter#1: H1 8,8</code><br><code>IRON NEST - G6 9:1</code></td>
+                                <td>Somewhere in that 100 m square (column, row, then the sub-square: across, up).</td></tr>
+                            <tr><td><code>Relay: F4</code><br><code>Relay in grid F4</code></td>
+                                <td>Somewhere in that 1 km square.</td></tr>
+                            <tr><td><code>Alpha: Bearing 63° from Spotter#1</code><br><code>Alpha is Bearing 63° from Spotter#1 = H1 8:8</code></td>
+                                <td>Seen from Spotter#1 at 63°, give or take the game's rounding to whole degrees. A grid
+                                    after the name places that point too.</td></tr>
+                            <tr><td><code>Alpha: Distance 6.53km from Spotter#2</code></td>
+                                <td>6.53 km from Spotter#2, give or take the rounding to 10 m.</td></tr>
+                            <tr><td><code>AA: Bearing 116° &amp; Distance 2.83km from FDC2</code></td>
+                                <td>Both at once.</td></tr>
+                            <tr><td><code>Art3: dir NE from LP3</code><br><code>Art3: to the north-east of LP3</code></td>
+                                <td>A compass direction. <code>N</code>, <code>E</code>, <code>S</code>, <code>W</code> are
+                                    taken as ±45°, <code>NE</code> and the like as ±22.5°, <code>NNE</code> and the like as
+                                    ±11.25°. Add <code>±22.5</code> if you know the report was finer.</td></tr>
+                            <tr><td><code>FDC1: brg 230±20 from Shot1</code><br><code>FDC1: dist 1-2 from Shot1</code><br><code>FDC1: dist &gt;0.25 from Shot1</code></td>
+                                <td>Your own margin, a range, or a limit: for reading the correction photo (arrow ± your
+                                    correction tier, distance band) or "missed, so it's further than the blast".</td></tr>
+                            <tr><td><code>Shot1 @ 12.34, 5.67</code></td>
+                                <td>An exact spot, in km from the bottom left corner of A1.</td></tr>
+                            <tr><td><code># a note</code></td><td>Ignored.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>Numbers are taken as rounded to their last digit: <code>179</code> means 178.5° to 179.5°,
+                    <code>8.14</code> means 8.135 to 8.145 km, <code>8.1</code> means 8.05 to 8.15 km.</p>
+            </div>
+
+            <div class="pane">
+                <h1 class="pane-title">how the game works</h1>
+                <p class="hint">Read out of the game itself (version 1.0: its code and data files), not guessed from play.</p>
+                <ul class="facts">
+                    <li><b>Shells land exactly where they're aimed.</b> The game has settings for shell spread and speed
+                        variation, but every shell and both guns have them at 0. Misses come from where you think the
+                        target is, never from the gun.</li>
+                    <li><b>Range is a straight line in elevation</b>, not a real arc: each powder charge adds 5 km of
+                        reach at the gun's 60° maximum. Elevation = 12 × range in km ÷ charges, so 8.2 km on 2 charges is
+                        49.2°. 6 charges reach 30 km. The fewest charges that reach give the finest steps: each 0.1° of
+                        elevation moves the shell 8.3 m per charge.</li>
+                    <li><b>Spotter bearings are exact, then rounded to whole degrees.</b> That rounding is the "accurate
+                        to within 0.5°" in the briefings; there is no random error on top. Distances are exact
+                        down to the 10 m they're printed with.</li>
+                    <li><b>Grid squares are 1 km</b>, columns A-T and rows 1-10 from the bottom left, split into 100 m
+                        sub-squares numbered 0-9 across and up. A point can be anywhere in its square: some missions
+                        place points at random inside it.</li>
+                    <li><b>Compass directions</b> come in 4, 8 or 16 points, i.e. ±45°, ±22.5° or ±11.25°.</li>
+                    <li><b>The correction photo after a shot is randomised on purpose.</b> Its arrow points at the
+                        target turned by a random angle up to your tier's limit (±42°, ±33°, ±20°, ±9°, ±3° or exact),
+                        kept the same for that target. Its distance is a band (5, 3, 2, 1 or 0.5 km wide) or exact.</li>
+                    <li><b>Where the uncertainty grows:</b> two bearings that cross at a shallow angle, and points
+                        located from other located points (each step adds its own margin). A bearing and a distance can
+                        cross in two places; the map shows both.</li>
+                </ul>
+            </div>
+
+            <div class="pane">
+                <h1 class="pane-title">shells</h1>
+                <p class="hint">Blast radius from the game's shell data. The hit chance counts a target position as hit
+                    when it's within this radius of the impact.</p>
+                <div class="table-wrap">
+                    <table class="shell-table">
+                        <thead><tr><th>shell</th><th>blast radius</th></tr></thead>
+                        <tbody id="shell-table"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <footer class="statusbar">
+            <span><kbd>1</kbd><kbd>2</kbd> switch tab (outside inputs)</span>
+            <span>your reports are saved in this browser</span>
+            <span>not affiliated with the game's makers</span>
+        </footer>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="geo.js?v=1"></script>
+    <script src="notes.js?v=1"></script>
+    <script src="solver.js?v=1"></script>
+    <script src="app.js?v=1"></script>
+</body>
+
+</html>
